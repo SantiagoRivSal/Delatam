@@ -1,8 +1,0 @@
-DELATAM 2.6.3 — Sector destinatario y radar de benchmarking
-1. Detén el servidor con Control+C y haz una copia de la carpeta actual.
-2. Copia todos los archivos de este ZIP de actualización sobre tu carpeta de Delatam, reemplazando los anteriores. No borres data ni .venv.
-3. En Terminal, desde la carpeta: source .venv/bin/activate ; python3 server.py
-4. Recarga http://127.0.0.1:8765. Visión general: solo licitaciones estratégicas abiertas, con sector destinatario y línea de consultoría separados. Los sectores sin evidencia quedan por determinar. Se reclasifican los contratos al leer SQL.
-5. Radar estratégico: Actualizar noticias. Referencias de España (incluyendo fuera del Norte) para explorar posibles aplicaciones en el Norte. Las licitaciones siguen limitadas al Norte. Soluciones implantadas según fuente y referencias tecnológicas: 180 días; necesidades e iniciativas: 45 días. Las señales 2.6.1 siguen activas durante su ventana anterior y se enriquecen al volver a obtenerlas.
-6. Las coincidencias por sector y línea son sugerencias, no brechas verificadas; no se acredita ausencia de licitación, demanda, licencia ni viabilidad. No se genera un producto comercial automáticamente. No se insertan datos externos de prueba.
-7. Los conectores nuevos han sido probados con respuestas controladas, no en vivo. Se respeta robots.txt y no se eluden bloqueos. El radar utiliza reglas, no un modelo semántico entrenado, y consulta hasta 12 artículos por fuente por lote. No se garantiza cobertura nacional exhaustiva. No se instala ninguna dependencia adicional.
