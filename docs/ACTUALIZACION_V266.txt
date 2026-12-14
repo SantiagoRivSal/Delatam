@@ -1,0 +1,6 @@
+DELATAM v2.6.6 — Comparador de oportunidades (actualización acumulativa)
+1. Detén el servidor con Control+C y haz una copia de seguridad.
+2. Descomprime el ZIP de actualización y copia los archivos sobre tu carpeta actual, reemplazando los existentes. Conserva data y .venv.
+3. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+4. Abre http://127.0.0.1:8765 y recarga la página. No hay nuevas dependencias.
+Comparador: dos columnas iguales, quitar cada oportunidad, intercambiar o limpiar toda la comparación (sin borrar los datos). Indicadores enfrentados, prioridad 0–100, cobertura, economía, perfiles, riesgos y oportunidades, conflicto de recursos en ambos sentidos, acceso directo a la ficha. Las barras usan escala común por indicador y N/D no equivale a cero. No hay cambios en la captación, puntuación, esquema SQL ni cálculo económico. Las hipótesis y selecciones son de sesión, no se reservan profesionales. Pruebas de navegador con casos ficticios aislados; no hay licitaciones o noticias de prueba en la semilla. No se consultaron portales en vivo para esta revisión visual.

@@ -1,0 +1,11 @@
+DELATAM 2.6.2 — FILTRO ESTRATÉGICO DE LICITACIONES
+
+1. Detener el servidor con Control+C.
+2. Hacer copia de seguridad de la carpeta actual.
+3. Descomprimir este ZIP y copiar sus archivos dentro de la carpeta actual (reemplazar archivos existentes). Conservar las carpetas data y .venv; el ZIP no las incluye.
+4. En la Terminal, dentro del proyecto: source .venv/bin/activate
+5. Ejecutar python3 server.py y abrir http://127.0.0.1:8765; recargar la página.
+
+La actualización contiene los cambios acumulados de v2.6 y v2.6.1, y puede aplicarse sobre v2.5, v2.6 o v2.6.1. No necesita nuevas dependencias respecto de v2.5. Las licitaciones previas se reclasifican al cargar desde SQLite sin eliminarlas. Solo las de encaje claro y plazo vigente con apertura confirmada aparecen en el listado principal. Las referencias pertinentes se conservan en su pestaña. El Centro de datos muestra contadores y una muestra auditable de exclusiones y casos ambiguos. Los antiguos diagnósticos por fuente no incluyen el nuevo contador hasta la próxima consulta. En HTML autónomo, sin servidor, los registros antiguos sin nueva clasificación se mantienen fuera del radar hasta conectarse al servidor actualizado.
+
+Clasificación basada en reglas de objeto publicado y contexto CPV, no en un modelo semántico ni en requisitos verificados del pliego. Puede omitir oportunidades por falta de detalle o ambigüedad. No hay datos de mercado ficticios o precargados. Pruebas locales con casos aislados; conectores en vivo no validados.

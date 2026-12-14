@@ -1,0 +1,6 @@
+DELATAM v2.6.5 — Centro de datos simplificado (actualización acumulativa)
+1. Detén el servidor con Control+C y haz una copia de seguridad.
+2. Descomprime el ZIP de actualización y copia los archivos sobre tu carpeta actual, reemplazando los existentes. Conserva data y .venv.
+3. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+4. Abre http://127.0.0.1:8765 y recarga la página. No hay nuevas dependencias.
+La pantalla Centro de datos muestra cuatro indicadores (abiertas de interés, señales activas, fichas rastreadas y errores de fuentes), acciones principales y cinco apartados plegables. Los diagnósticos, filtros, registros, inventario, exportación JSON y las acciones de rastreo se conservan. Los botones de diagnóstico de licitaciones y radar abren su apartado directamente. No cambia la captación, el modelo de prioridad, la política sectorial ni los datos existentes. Se ha probado la interfaz en Chromium y el backend anterior en entorno controlado; no se han consultado portales en vivo para esta revisión visual.

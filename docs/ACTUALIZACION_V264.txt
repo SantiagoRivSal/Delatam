@@ -1,0 +1,8 @@
+DELATAM v2.6.4 — Actualización acumulativa sobre v2.6.3
+1. Detén el servidor con Control+C.
+2. Haz una copia de seguridad de la carpeta actual.
+3. Descomprime este ZIP y copia sus archivos sobre la carpeta del proyecto, reemplazando los existentes. No borres data ni .venv.
+4. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+5. Abre http://127.0.0.1:8765 y recarga. No hay nuevas dependencias.
+Radar: los dos horizontes son editables (1–730 días); «Aplicar a resultados guardados» no consulta Internet; «Buscar con estos días» inicia la captación. El monitor muestra progreso por fuente y por artículo, y guarda resultados al terminar cada fuente.
+Licitaciones: minimiza el detalle de fuentes sin ocultar cifras. Prioridad exploratoria de 0 a 100, no probabilidad de ganar. Sector transversal provisional cuando falta evidencia de un sector especializado. No se inventan registros.
