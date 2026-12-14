@@ -17,14 +17,19 @@ def pages(output):
     (output/'demo').mkdir(exist_ok=True)
     (output/'demo'/'index.html').write_text(build('pages'),encoding='utf-8')
     url=os.environ.get('DELATAM_APP_URL','').strip()
+    redirect=''
     if url:
         u=urllib.parse.urlsplit(url)
         if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment:
             raise ValueError('DELATAM_APP_URL debe ser una URL HTTPS pública sin credenciales ni parámetros')
-        link=f'<a class="primary" href="{html.escape(url,quote=True)}" rel="noreferrer">Abrir aplicación funcional →</a>'
+        if u.hostname.lower()=='santiagorivsal.github.io' or any(ch.isspace() or ord(ch)<32 for ch in url):
+            raise ValueError('DELATAM_APP_URL debe apuntar al servidor funcional, no a GitHub Pages')
+        safe_url=html.escape(url,quote=True)
+        link=f'<a class="primary" href="{safe_url}" rel="noreferrer">Abrir aplicación funcional →</a>'
+        redirect=f'<meta http-equiv="refresh" content="0; url={safe_url}">'
     else:
         link='<p class="note">Aplicación funcional aún no configurada. El administrador debe desplegar el backend y definir DELATAM_APP_URL.</p>'
-    page=(ROOT/'front'/'src'/'pages.html').read_text().replace('__APP_LINK__',link)
+    page=(ROOT/'front'/'src'/'pages.html').read_text().replace('__APP_LINK__',link).replace('__APP_REDIRECT__',redirect)
     (output/'index.html').write_text(page,encoding='utf-8')
     (output/'.nojekyll').touch()
 

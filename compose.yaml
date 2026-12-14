@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8765:8765'
+    environment:
+      DELATAM_USER: ${DELATAM_USER:?Define DELATAM_USER en .env}
+      DELATAM_PASSWORD: ${DELATAM_PASSWORD:?Define DELATAM_PASSWORD en .env}
+      DELATAM_ORIGIN: http://127.0.0.1:8765
+    volumes:
+      - delatam_data:/var/lib/delatam
+    shm_size: '1gb'
+volumes:
+  delatam_data:
