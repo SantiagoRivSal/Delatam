@@ -1,9 +1,0 @@
-DELATAM 2.6.1 — Radar estratégico sector público
-
-Actualización acumulativa de 2.6. Para una instalación 2.5/2.6: detén server.py (Control+C), haz una copia de seguridad de la carpeta, descomprime el ZIP de actualización y copia sus archivos encima de la instalación existente. Conserva data/ y .venv/. No requiere nuevas dependencias. Arranca con source .venv/bin/activate y python3 server.py. Recarga el navegador (Cmd+Shift+R en Chrome) y abre Radar estratégico > Actualizar noticias.
-
-El radar selecciona señales con temática de consultoría, modernización o gestión pública, una iniciativa/problema explícito y evidencia de entidad pública y territorio del Norte. Horizonte: 45 días. El tema debe figurar en titular o descripción. El texto captado se conserva como evidencia; el encaje es inferido por reglas, no una contratación confirmada. Se ordenan los candidatos de descarga que mencionan un tema específico; límite de 12 artículos por fuente y actualización. No se evaden bloqueos ni paywalls. No se incorporan noticias ni licitaciones inventadas. La política es una propuesta de alcance del reto, no un catálogo oficial de Deloitte.
-
-Las noticias captadas antes de la actualización, o con más de 45 días, quedan fuera del radar activo y del análisis general/exportación de oportunidades; no se borran de SQL. La recaptación automática de las que cumplan el nuevo filtro actualiza su registro. El diagnóstico de noticias muestra artículos revisados, aceptados, descartes por motivo y pendientes por límite. El filtro no altera los criterios de licitaciones.
-
-Pruebas locales con fixtures: test_radar_policy.py, test_v23.py, test_v25.py y test_v26.py; validación sintáctica JS. No se verificaron los portales en vivo. El filtro conservador puede excluir artículos relevantes cuyo titular o descripción sea ambiguo, y no sustituye la revisión de las fuentes.

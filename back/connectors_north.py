@@ -1,7 +1,7 @@
 """Bounded read-only connectors; no credentials; uncertain data remain signals, not open tenders."""
 import os,json,hashlib,datetime as dt,re,urllib.parse,xml.etree.ElementTree as ET
-from north import region, NUTS, norm
-import sector_policy
+from .north import region, NUTS, norm
+from . import sector_policy
 DOC='https://opendata.euskadi.eus/webopd00-apicontract/es/?api=procurements'
 BASE=os.getenv('EUSKADI_PROCUREMENTS_BASE','https://api.euskadi.eus/procurements').rstrip('/')
 NAV='https://datosabiertos.navarra.es/es/api/3/action/datastore_search?resource_id=dda1af7c-0dcd-4992-9852-ded6b1e7625d&limit=100'

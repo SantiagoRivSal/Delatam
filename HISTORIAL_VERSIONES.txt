@@ -1,0 +1,97 @@
+===== ACTUALIZACION_RADAR_V261.txt =====
+DELATAM 2.6.1 — Radar estratégico sector público
+
+Actualización acumulativa de 2.6. Para una instalación 2.5/2.6: detén server.py (Control+C), haz una copia de seguridad de la carpeta, descomprime el ZIP de actualización y copia sus archivos encima de la instalación existente. Conserva data/ y .venv/. No requiere nuevas dependencias. Arranca con source .venv/bin/activate y python3 server.py. Recarga el navegador (Cmd+Shift+R en Chrome) y abre Radar estratégico > Actualizar noticias.
+
+El radar selecciona señales con temática de consultoría, modernización o gestión pública, una iniciativa/problema explícito y evidencia de entidad pública y territorio del Norte. Horizonte: 45 días. El tema debe figurar en titular o descripción. El texto captado se conserva como evidencia; el encaje es inferido por reglas, no una contratación confirmada. Se ordenan los candidatos de descarga que mencionan un tema específico; límite de 12 artículos por fuente y actualización. No se evaden bloqueos ni paywalls. No se incorporan noticias ni licitaciones inventadas. La política es una propuesta de alcance del reto, no un catálogo oficial de Deloitte.
+
+Las noticias captadas antes de la actualización, o con más de 45 días, quedan fuera del radar activo y del análisis general/exportación de oportunidades; no se borran de SQL. La recaptación automática de las que cumplan el nuevo filtro actualiza su registro. El diagnóstico de noticias muestra artículos revisados, aceptados, descartes por motivo y pendientes por límite. El filtro no altera los criterios de licitaciones.
+
+Pruebas locales con fixtures: test_radar_policy.py, test_v23.py, test_v25.py y test_v26.py; validación sintáctica JS. No se verificaron los portales en vivo. El filtro conservador puede excluir artículos relevantes cuyo titular o descripción sea ambiguo, y no sustituye la revisión de las fuentes.
+
+
+===== ACTUALIZACION_V26.txt =====
+DELATAM 2.6 — Corrección de captación
+
+La búsqueda de licitaciones ahora es un trabajo del servidor local, con consultas de progreso independientes. Los resultados se guardan por fuente y cada dos páginas de los canales ATOM. Las desconexiones del navegador no provocan una segunda respuesta HTTP. La cancelación es cooperativa. Los diagnósticos de noticias y contratación están separados. La relevancia temática deja de ser un filtro de exclusión. Se conserva el filtro territorial y de apertura/plazo confirmado.
+
+INSTALACIÓN EN MAC (actualización sobre v2.5)
+1. Detener server.py con Control+C.
+2. Hacer una copia de seguridad de la carpeta Delatam_v2_5.
+3. Descomprimir el ZIP de actualización y copiar los archivos que contiene a la carpeta Delatam_v2_5, reemplazando los archivos del mismo nombre. No sustituir la carpeta data ni .venv.
+4. Desde Delatam_v2_5: source .venv/bin/activate; python3 server.py
+5. Abrir http://127.0.0.1:8765 y recargar la página. Entrar en Licitaciones y pulsar Actualizar licitaciones una sola vez.
+
+El ZIP completo incluye un directorio Delatam_v2_6 para instalaciones nuevas.
+No se han añadido licitaciones reales manualmente ni ficticias. Las pruebas utilizan respuestas aisladas y bases temporales. No se han verificado las API en vivo. No todos los conectores tienen paginación validada.
+
+
+===== ACTUALIZACION_V262.txt =====
+DELATAM 2.6.2 — FILTRO ESTRATÉGICO DE LICITACIONES
+
+1. Detener el servidor con Control+C.
+2. Hacer copia de seguridad de la carpeta actual.
+3. Descomprimir este ZIP y copiar sus archivos dentro de la carpeta actual (reemplazar archivos existentes). Conservar las carpetas data y .venv; el ZIP no las incluye.
+4. En la Terminal, dentro del proyecto: source .venv/bin/activate
+5. Ejecutar python3 server.py y abrir http://127.0.0.1:8765; recargar la página.
+
+La actualización contiene los cambios acumulados de v2.6 y v2.6.1, y puede aplicarse sobre v2.5, v2.6 o v2.6.1. No necesita nuevas dependencias respecto de v2.5. Las licitaciones previas se reclasifican al cargar desde SQLite sin eliminarlas. Solo las de encaje claro y plazo vigente con apertura confirmada aparecen en el listado principal. Las referencias pertinentes se conservan en su pestaña. El Centro de datos muestra contadores y una muestra auditable de exclusiones y casos ambiguos. Los antiguos diagnósticos por fuente no incluyen el nuevo contador hasta la próxima consulta. En HTML autónomo, sin servidor, los registros antiguos sin nueva clasificación se mantienen fuera del radar hasta conectarse al servidor actualizado.
+
+Clasificación basada en reglas de objeto publicado y contexto CPV, no en un modelo semántico ni en requisitos verificados del pliego. Puede omitir oportunidades por falta de detalle o ambigüedad. No hay datos de mercado ficticios o precargados. Pruebas locales con casos aislados; conectores en vivo no validados.
+
+
+===== ACTUALIZACION_V263.txt =====
+DELATAM 2.6.3 — Sector destinatario y radar de benchmarking
+1. Detén el servidor con Control+C y haz una copia de la carpeta actual.
+2. Copia todos los archivos de este ZIP de actualización sobre tu carpeta de Delatam, reemplazando los anteriores. No borres data ni .venv.
+3. En Terminal, desde la carpeta: source .venv/bin/activate ; python3 server.py
+4. Recarga http://127.0.0.1:8765. Visión general: solo licitaciones estratégicas abiertas, con sector destinatario y línea de consultoría separados. Los sectores sin evidencia quedan por determinar. Se reclasifican los contratos al leer SQL.
+5. Radar estratégico: Actualizar noticias. Referencias de España (incluyendo fuera del Norte) para explorar posibles aplicaciones en el Norte. Las licitaciones siguen limitadas al Norte. Soluciones implantadas según fuente y referencias tecnológicas: 180 días; necesidades e iniciativas: 45 días. Las señales 2.6.1 siguen activas durante su ventana anterior y se enriquecen al volver a obtenerlas.
+6. Las coincidencias por sector y línea son sugerencias, no brechas verificadas; no se acredita ausencia de licitación, demanda, licencia ni viabilidad. No se genera un producto comercial automáticamente. No se insertan datos externos de prueba.
+7. Los conectores nuevos han sido probados con respuestas controladas, no en vivo. Se respeta robots.txt y no se eluden bloqueos. El radar utiliza reglas, no un modelo semántico entrenado, y consulta hasta 12 artículos por fuente por lote. No se garantiza cobertura nacional exhaustiva. No se instala ninguna dependencia adicional.
+
+
+===== ACTUALIZACION_V264.txt =====
+DELATAM v2.6.4 — Actualización acumulativa sobre v2.6.3
+1. Detén el servidor con Control+C.
+2. Haz una copia de seguridad de la carpeta actual.
+3. Descomprime este ZIP y copia sus archivos sobre la carpeta del proyecto, reemplazando los existentes. No borres data ni .venv.
+4. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+5. Abre http://127.0.0.1:8765 y recarga. No hay nuevas dependencias.
+Radar: los dos horizontes son editables (1–730 días); «Aplicar a resultados guardados» no consulta Internet; «Buscar con estos días» inicia la captación. El monitor muestra progreso por fuente y por artículo, y guarda resultados al terminar cada fuente.
+Licitaciones: minimiza el detalle de fuentes sin ocultar cifras. Prioridad exploratoria de 0 a 100, no probabilidad de ganar. Sector transversal provisional cuando falta evidencia de un sector especializado. No se inventan registros.
+
+
+===== ACTUALIZACION_V265.txt =====
+DELATAM v2.6.5 — Centro de datos simplificado (actualización acumulativa)
+1. Detén el servidor con Control+C y haz una copia de seguridad.
+2. Descomprime el ZIP de actualización y copia los archivos sobre tu carpeta actual, reemplazando los existentes. Conserva data y .venv.
+3. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+4. Abre http://127.0.0.1:8765 y recarga la página. No hay nuevas dependencias.
+La pantalla Centro de datos muestra cuatro indicadores (abiertas de interés, señales activas, fichas rastreadas y errores de fuentes), acciones principales y cinco apartados plegables. Los diagnósticos, filtros, registros, inventario, exportación JSON y las acciones de rastreo se conservan. Los botones de diagnóstico de licitaciones y radar abren su apartado directamente. No cambia la captación, el modelo de prioridad, la política sectorial ni los datos existentes. Se ha probado la interfaz en Chromium y el backend anterior en entorno controlado; no se han consultado portales en vivo para esta revisión visual.
+
+
+===== ACTUALIZACION_V266.txt =====
+DELATAM v2.6.6 — Comparador de oportunidades (actualización acumulativa)
+1. Detén el servidor con Control+C y haz una copia de seguridad.
+2. Descomprime el ZIP de actualización y copia los archivos sobre tu carpeta actual, reemplazando los existentes. Conserva data y .venv.
+3. Desde la carpeta del proyecto: source .venv/bin/activate && python server.py
+4. Abre http://127.0.0.1:8765 y recarga la página. No hay nuevas dependencias.
+Comparador: dos columnas iguales, quitar cada oportunidad, intercambiar o limpiar toda la comparación (sin borrar los datos). Indicadores enfrentados, prioridad 0–100, cobertura, economía, perfiles, riesgos y oportunidades, conflicto de recursos en ambos sentidos, acceso directo a la ficha. Las barras usan escala común por indicador y N/D no equivale a cero. No hay cambios en la captación, puntuación, esquema SQL ni cálculo económico. Las hipótesis y selecciones son de sesión, no se reservan profesionales. Pruebas de navegador con casos ficticios aislados; no hay licitaciones o noticias de prueba en la semilla. No se consultaron portales en vivo para esta revisión visual.
+
+
+===== ACTUALIZACION_V267.txt =====
+DELATAM 2.6.7 — Correcciones de captación
+
+1. Detener servidor (Control+C) y copiar la carpeta de instalación como respaldo.
+2. Descomprimir actualización y copiar sus archivos sobre la carpeta existente. No reemplazar data/ ni .venv/.
+3. En la carpeta del proyecto: source .venv/bin/activate; python server.py
+4. Recargar http://127.0.0.1:8765. Licitaciones: actualizar fuentes; si existen páginas pendientes, usar Continuar búsqueda. Radar: actualizar noticias.
+
+Cambios:
+- Euskadi JSON 90 días: se reconocen los campos contratacion_titulo_contrato, contratacion_objeto_contrato, contratacion_expediente, contratacion_estado_tramitacion y contratacion_fecha_de_publicacion_documento vistos en el diagnóstico de usuario. No se convierte la fecha de publicación en plazo de presentación. Campos de fecha límite explícitos opcionales y estado de apertura reconocido son necesarios para clasificar como abierta. Los códigos de estado no reconocidos y campos ausentes permanecen como referencias.
+- PLACSP ATOM y agregada: hasta 3 intentos por página ante fallos transitorios (timeout, reset, algunos errores 5xx/429), pausas de 2 y 4 segundos o Retry-After aceptable; timeout HTTP de 22 segundos por operación de socket y límite de fuente de 300 segundos por defecto. No reintentar 403/406. Conservar cursor incluso si falla la primera página de un bloque; almacenar lotes parciales. Las incidencias previas permanecen en auditoría.
+- Radar: Deia y Diario de Noticias sustituidos en la consulta programada por Bizkaia Comunicación y Gobierno de Navarra Sala de prensa. No se eluden sus bloqueos; diagnósticos anteriores archivados, noticias previamente guardadas conservadas. Las salas oficiales aportan una perspectiva institucional, no sustituyen por completo al periodismo independiente.
+- No se añaden dependencias ni se cambia el modelo SQL, filtros estratégicos, puntuaciones o interfaz salvo textos de diagnóstico.
+
+Validación: tests/test_v267.py y pruebas anteriores v23, v25, v26, v263, v264, radar, licitación y pruebas UI v264, v265, v266. Fixtures aisladas. Los nuevos conectores y campos adicionales no están validados en vivo por falta de conexión DNS del entorno. No se garantiza el número de resultados ni que desaparezcan todos los errores de red. Ninguna oportunidad inventada en la semilla distribuida.

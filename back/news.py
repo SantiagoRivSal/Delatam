@@ -4,9 +4,9 @@ Only articles retrieved from the network and with a public-sector signal become 
 import re, json, hashlib, datetime as dt, urllib.parse as u, xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from north import REGIONS, REFERENCE_REGIONS, NATIONAL, norm
-from crawler import Network, canon
-import radar_policy as policy
+from .north import REGIONS, REFERENCE_REGIONS, NATIONAL, norm
+from .crawler import Network, canon
+from . import radar_policy as policy
 SECTIONS={'Euskadi':'euskadi','Navarra':'navarra','Cantabria':'cantabria','Asturias':'asturias','Galicia':'galicia','La Rioja':'la-rioja','Castilla y León':'castilla-y-leon'}
 SOURCES=[(f'elDiario.es · {r}',r,'https://www.eldiario.es/'+slug+'/','html') for r,slug in SECTIONS.items()]+[
  ('Bizkaia · Comunicación','Euskadi','https://www.bizkaia.eus/es/web/comunicacion/noticias','html'),('Gobierno de Navarra · Sala de prensa','Navarra','https://www.navarra.es/es/sala-de-prensa','html'),('La Voz de Galicia','Galicia','https://www.lavozdegalicia.es/galicia/','html'),('RTPA','Asturias','https://www.rtpa.es/noticias-asturias','html'),('Irekia','Euskadi','https://www.irekia.euskadi.eus/es/news.rss','rss'),('PAe · Actualidad',NATIONAL,'https://administracionelectronica.gob.es/actualidad/noticias','html'),('Datos.gob.es · Noticias',NATIONAL,'https://datos.gob.es/es/noticias','html'),('Datos.gob.es · Blog',NATIONAL,'https://datos.gob.es/es/blog','html')]+[(f'elDiario.es · {r}',r,'https://www.eldiario.es/'+slug+'/','html') for r,slug in {'Madrid':'madrid','Cataluña':'catalunya','Aragón':'aragon','Comunidad Valenciana':'comunitat-valenciana','Andalucía':'andalucia'}.items()]

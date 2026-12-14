@@ -8,29 +8,23 @@ JOBS_LOCK=threading.RLock()
 JOB=None
 CANCEL=threading.Event()
 LOCAL=threading.local()
-from north import scope,region,opportunity_region
-import connectors_north as cn
-import expansion as ex
-from documentary import extract, explicit_findings
-import crawler
-import news
-import radar_policy
-import tender_policy
-import sector_policy
+from .north import scope,region,opportunity_region
+from . import connectors_north as cn
+from . import expansion as ex
+from .documentary import extract, explicit_findings
+from . import crawler
+from . import news
+from . import radar_policy
+from . import tender_policy
+from . import sector_policy
 CRAWL_LOCK=threading.Lock()
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-
-# Runtime DB path can point to a persistent cloud disk without moving the seed.
-def sqlite_path():
- path=pathlib.Path(os.environ.get("DELATAM_DB_PATH") or ROOT/"data"/"delatam_v23.sqlite")
- path.parent.mkdir(parents=True,exist_ok=True)
- return path
 PG=os.environ.get('DATABASE_URL'); LOCK=threading.RLock()
 if PG:
  import psycopg
  def connect(): return psycopg.connect(PG)
 else:
- def connect(): return sqlite3.connect(sqlite_path(), timeout=20)
+ def connect(): return sqlite3.connect(ROOT/'data'/'delatam_v23.sqlite', timeout=20)
 Q='%s' if PG else '?'
 def query(conn,sql,params=()): return conn.execute(sql,params)
 TABLES={'people':'professionals','products':'products','history':'historical_projects','opportunities':'opportunities'}
@@ -39,8 +33,10 @@ def init():
  with connect() as c:
   if PG:
    for s in ('raw','core','reference','analytics','decisions','audit'):query(c,'CREATE SCHEMA IF NOT EXISTS delatam23_'+s)
-  for t in TABLES.values():query(c,f'CREATE TABLE IF NOT EXISTS {name("core",t)} (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
-  for s,t in [('raw','records'),('reference','settings'),('decisions','human_decisions'),('audit','etl_logs'),('analytics','analysis_snapshots'),('core','tender_documents'),('core','document_evidence')]:query(c,f'CREATE TABLE IF NOT EXISTS {name(s,t)} (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+   for t in TABLES.values():query(c,f'CREATE TABLE IF NOT EXISTS {name("core",t)} (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+   for s,t in [('raw','records'),('reference','settings'),('decisions','human_decisions'),('audit','etl_logs'),('analytics','analysis_snapshots'),('core','tender_documents'),('core','document_evidence')]:query(c,f'CREATE TABLE IF NOT EXISTS {name(s,t)} (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+  else:
+   c.executescript((pathlib.Path(__file__).resolve().parents[1]/'sql'/'schema_sqlite.sql').read_text(encoding='utf-8'))
   if not query(c,f'SELECT COUNT(*) FROM {name("reference","settings")}').fetchone()[0]:
    store(c,{'db':json.loads((ROOT/'data'/'seed_v2.json').read_text()),'decisions':[],'logs':[]})
 def upsert(c,table,id,payload):query(c,f'INSERT INTO {table} (id,payload) VALUES ({Q},{Q}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(id,json.dumps(payload,ensure_ascii=False)))
@@ -383,22 +379,7 @@ def crawl_batch(only_pending=True):
    enriched=crawl_op(o['id']);logs.extend(enriched['logs']);state['db']=enriched['db']
   except Exception as e:logs.append({'time':stamp(),'name':'Rastreo documental','message':str(e)[:350]})
  return {'db':state['db'],'logs':logs}
-from cloud_access import AccessPolicy
-ACCESS=AccessPolicy.from_env()
-
 class Handler(BaseHTTPRequestHandler):
- def end_headers(self):
-  self.send_header('Cache-Control','no-store')
-  self.send_header('X-Content-Type-Options','nosniff')
-  self.send_header('X-Frame-Options','DENY')
-  self.send_header('Referrer-Policy','no-referrer')
-  super().end_headers()
- def authorize(self):
-  if ACCESS.authorized(self.headers.get('Authorization','')):return True
-  self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="Delatam", charset="UTF-8"');self.send_header('Content-Length','0');self.end_headers();return False
- def do_OPTIONS(self):
-  self.send_error(403) # no cross-origin API exposure
-
  def reply(self,obj,status=200):
   body=json.dumps(obj,ensure_ascii=False).encode()
   try:
@@ -407,13 +388,6 @@ class Handler(BaseHTTPRequestHandler):
    self.close_connection=True
    self.log_message('Cliente desconectado; los resultados ya guardados se conservan.')
  def do_GET(self):
-  if self.path=='/healthz':
-   try:
-    with LOCK,connect() as c:query(c,'SELECT 1').fetchone()
-    self.reply({'status':'ok'})
-   except Exception:self.reply({'status':'unavailable'},503)
-   return
-  if not self.authorize():return
   if self.path=='/api/jobs/news':self.reply(news_job_status())
   elif self.path=='/api/jobs/tenders':self.reply(job_status())
   elif self.path=='/api/state':
@@ -422,8 +396,6 @@ class Handler(BaseHTTPRequestHandler):
    body=(ROOT/'front'/'index.html').read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
   else:self.send_error(404)
  def do_POST(self):
-  if not self.authorize():return
-  if not ACCESS.same_origin(self.headers):self.reply({'error':'Origen no permitido'},403);return
   try:
    if self.path=='/api/state':
     n=int(self.headers.get('Content-Length',0));
@@ -456,9 +428,9 @@ class Handler(BaseHTTPRequestHandler):
     else:self.reply(refresh())
    else:self.send_error(404)
   except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):self.close_connection=True
-  except Exception as e:
-   # No stack traces, DB URLs or infrastructure secrets in remote responses.
-   self.reply({'error':str(e) if not ACCESS.enabled or isinstance(e,ValueError) else 'Error interno; revisar registros del servidor.'},400)
+  except Exception as e:self.reply({'error':str(e)},400)
+def main():
+ init();port=int(os.environ.get('PORT','8765'));print(f'Delatam: http://127.0.0.1:{port} | {"PostgreSQL" if PG else "SQLite"}',flush=True);ThreadingHTTPServer(('127.0.0.1',port),Handler).serve_forever()
+
 if __name__=='__main__':
- host=os.environ.get('DELATAM_HOST','127.0.0.1');ACCESS.require_for_bind(host)
- init();port=int(os.environ.get('PORT','8765'));print(f'Delatam: {host}:{port} | {"PostgreSQL" if PG else "SQLite"} | acceso {"protegido" if ACCESS.enabled else "local"}',flush=True);ThreadingHTTPServer((host,port),Handler).serve_forever()
+ main()

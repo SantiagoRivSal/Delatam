@@ -1,4 +1,4 @@
--- Referencia SQLite. back/server.py inicializa estas tablas automáticamente.
+-- SQLite local: mismas tablas y columnas que la versión original.
 CREATE TABLE IF NOT EXISTS core_professionals (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS core_products (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS core_historical_projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL);

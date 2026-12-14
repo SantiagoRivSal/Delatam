@@ -2,7 +2,7 @@
 No market record is synthesized or deleted; CPV alone is not evidence of consulting scope.
 """
 import re
-from north import norm
+from .north import norm
 VERSION='2.6.2'
 RULES=[
  ('Transformación digital y modernización',r'\b(?:digitaliz\w*|transformacion digital|administracion electronica|modernizacion (?:administrativa|tecnologica|de (?:la administracion|los sistemas|servicios publicos))|simplificacion administrativa|automatizacion de (?:procesos|tramites)|interoperabilidad|sede electronica|gestion documental|expediente electronico|implantacion de (?:erp|crm|sap)|robotizacion de procesos)\b'),

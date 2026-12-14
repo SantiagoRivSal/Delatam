@@ -2,8 +2,8 @@
 import datetime as dt, json, os, re, time, socket, http.client, urllib.parse as u, urllib.request, urllib.error, xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 from html.parser import HTMLParser
-import connectors_north as cn
-from north import region, NUTS, norm
+from . import connectors_north as cn
+from .north import region, NUTS, norm
 MADRID=ZoneInfo('Europe/Madrid')
 NAV_LIST='https://hacienda.navarra.es/sicpportal/mtoAnunciosLicitacion.aspx'
 GAL_RECENT='https://www.contratosdegalicia.gal/rss/ultimas-publicacions.rss'

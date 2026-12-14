@@ -2,8 +2,8 @@
 Policy is a project assumption, not an official Deloitte service catalogue.
 """
 import re, datetime as dt
-from north import norm,REGIONS,REFERENCE_REGIONS,NATIONAL
-import sector_policy
+from .north import norm,REGIONS,REFERENCE_REGIONS,NATIONAL
+from . import sector_policy
 VERSION='2.6.3'
 PUBLIC=r'\b(?:gobierno\w*|ayuntamiento\w*|diputacion\w*|consejer\w*|administracion\w* publica\w*|administracion\w* digital\w*|administracion\w* autonomica\w*|administracion\w* local\w*|administracion\w* municipal\w*|sector publico|servicio\w* publico\w*|funcion publica|hacienda publica|principado|xunta|junta de castilla y leon|ministerio\w*|osakidetza|osasunbidea|sacyl|sergas|sespa|hospital\w* publico\w*|sanidad publica|universidad\w* publica\w*|transporte publico|euskal trenbide sarea|lanbide|ente publico|organismo\w* publico\w*|municipio\w*)\b'
 SIGNAL=r'\b(?:plan\w*|estrategia\w*|inversion\w*|programa\w*|moderniz\w*|digitaliz\w*|automatiz\w*|proyecto\w*|mejor\w*|renov\w*|implant\w*|necesit\w*|necesidad\w*|reforz\w*|financi\w*|transform\w*|desarroll\w*|reform\w*|optimiz\w*|impuls\w*|contrat\w*|lanz\w*|reorganiz\w*|desplieg\w*|satur\w*|brecha\w*|lista\w* de espera|colaps\w*|atasco\w*|deficien\w*|retras\w*|problema\w*|falta|carencia\w*|ciberataque\w*|interrupcion\w*|incidencia\w*)\b'

@@ -1,7 +1,7 @@
 """Bounded public-document crawler. HTTP first, optional isolated browser fallback for public document controls."""
 import collections, hashlib, io, re, time, urllib.parse as u, urllib.request as req, urllib.robotparser, pathlib, unicodedata, socket, ipaddress
 from html.parser import HTMLParser
-from documentary import extract, PATTERNS
+from .documentary import extract, PATTERNS
 UA='DelatamAcademicPoC/2.4'
 ALLOWED=('euskadi.eus','euskadi.net','navarra.es','jcyl.es','xunta.gal','contratosdegalicia.gal','gal','contrataciondelestado.es','contrataciondelsectorpublico.gob.es','asturias.es','cantabria.es','larioja.org','larioja.es','boe.es','datos.gob.es','gob.es','europa.eu','eldiario.es','deia.eus','noticiasdenavarra.com','lavozdegalicia.es','rtpa.es','bizkaia.eus')
 # Only explicit public institutional host suffixes; do not allow arbitrary .gal or .gob.es subdomains without DNS validation.
@@ -118,7 +118,7 @@ def candidates(text,doc,sha,url):
  return out
 def crawl(o,fetch=None,archive=None,max_seconds=MAX_SECONDS,browser_fetch=None):
  if browser_fetch is None and fetch is None:
-  from browser_download import retrieve
+  from .browser_download import retrieve
   browser_fetch=retrieve
  fetch=fetch or Network(); start=time.monotonic();rs=roots(o);prior=o.get('crawl',{});resume=bool(prior.get('remaining'));queue=collections.deque(tuple(x) for x in prior['remaining']) if resume else collections.deque((x,0,None,'origen') for x in rs);seen=set(prior.get('visited_urls',[])) if resume else set();baseline=len(seen);docs={};pages=[];fragments=[];issues=[];total=0;downloads=0;truncated=False;pid=next((portal_id(x) for x in rs if portal_id(x)),None);root_hosts={u.urlsplit(x).hostname for x in rs};visited_pages=0
  depth_skipped=set();browser_attempts=set();browser_downloads=0

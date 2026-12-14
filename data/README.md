@@ -1,2 +1,0 @@
-# Datos
-`seed_v2.json`: 1.000 perfiles sintéticos, catálogo de referencia y configuración. No incluye oportunidades externas precargadas. El ETL crea `delatam_v23.sqlite` al arrancar (o en `DELATAM_DB_PATH`). No subir bases reales ni exportaciones a GitHub. En Docker el volumen `/var/lib/delatam` conserva SQLite entre contenedores. PostgreSQL se activa con `DATABASE_URL` y se inicializa desde el servidor.

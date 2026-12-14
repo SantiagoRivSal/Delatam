@@ -7,7 +7,7 @@ TAB=re.compile(r'^\s*(?:Ficheros|Documentos|Documentación|Tablón Anuncios|Acla
 DENY=re.compile(r'login|logout|autentic|KPELicitacion|/oferta/|/inscripcion|/registro|/firma|/suscri',re.I)
 def retrieve(url,network,limit,seconds):
  from playwright.sync_api import sync_playwright,TimeoutError as PWTimeout
- from crawler import canon,ensure_public,UA
+ from .crawler import canon,ensure_public,UA
  if not canon(url) or DENY.search(url):raise PermissionError('URL no apta para navegador documental')
  if not network.allowed(url,seconds):raise PermissionError('robots.txt impide la consulta')
  ensure_public(url);start=time.monotonic(); host=u.urlsplit(url).hostname

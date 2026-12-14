@@ -2,7 +2,7 @@
 No sector is inferred solely from generic IT or consulting vocabulary.
 """
 import re
-from north import norm
+from .north import norm
 VERSION='2.6.4'
 UNKNOWN='Sector por determinar'
 MULTI='Multisectorial'
