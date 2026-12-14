@@ -1,0 +1,96 @@
+name: Delatam - actualizar y publicar
+run-name: Delatam / ${{ inputs.operation || 'publish' }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Proceso a ejecutar
+        type: choice
+        default: publish
+        options:
+          - publish
+          - tenders
+          - tenders-more
+          - news
+          - crawl-batch
+          - crawl-one
+          - all
+          - etl
+      source:
+        description: Fuente de licitaciones (vacío = todas)
+        type: string
+        required: false
+      opportunity:
+        description: ID de oportunidad (solo crawl-one)
+        type: string
+        required: false
+      needs:
+        description: Días de necesidades del radar (vacío = configuración SQL)
+        type: string
+        required: false
+      references:
+        description: Días de referencias del radar (vacío = configuración SQL)
+        type: string
+        required: false
+permissions: {}
+concurrency:
+  group: delatam-database-and-pages
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+      - name: Instalar dependencias de captación
+        if: inputs.operation != 'publish'
+        run: python -m pip install -r requirements.txt
+      - name: Instalar Chromium para rastreo
+        if: contains(fromJSON('["crawl-one","crawl-batch","all"]'), inputs.operation)
+        run: python -m playwright install --with-deps chromium
+      - name: Procesar datos SQLite
+        env:
+          OPERATION: ${{ inputs.operation }}
+          SOURCE: ${{ inputs.source }}
+          OPPORTUNITY: ${{ inputs.opportunity }}
+          NEEDS: ${{ inputs.needs }}
+          REFERENCES: ${{ inputs.references }}
+        run: |
+          python -m back.cloud_jobs --operation "$OPERATION" --source="$SOURCE" --opportunity="$OPPORTUNITY" --needs="$NEEDS" --references="$REFERENCES" --report /tmp/delatam-report.json
+      - name: Generar web y comprobar base
+        env:
+          DELATAM_PAGES_REPO: ${{ github.repository }}
+          DELATAM_PAGES_BRANCH: ${{ github.event.repository.default_branch }}
+          DELATAM_PAGES_RUN: ${{ github.run_id }}
+        run: |
+          python build_pages.py
+          python -c "from pathlib import Path; p=Path('data/delatam_v23.sqlite'); assert p.stat().st_size < 95*1024*1024, 'SQLite cerca del límite de GitHub: requiere mantenimiento'"
+      - name: Guardar SQLite compartido
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/delatam_v23.sqlite
+          if ! git diff --cached --quiet; then
+            git commit -m 'Delatam: actualizar SQLite [skip ci]'
+            git push origin HEAD
+          fi
+      - name: Resumen de ejecución
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r=json.load(open('/tmp/delatam-report.json'))
+          print('## Delatam: '+r['operation'])
+          print(f"Oportunidades: {r['opportunities']} · Perfiles: {r['profiles']} · Fuentes con incidencias: {r['source_errors']}")
+          print('Consulta los diagnósticos en la aplicación. Una publicación correcta no garantiza éxito en todas las fuentes.')
+          PY
