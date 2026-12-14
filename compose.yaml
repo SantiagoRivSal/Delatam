@@ -1,16 +1,49 @@
-services:
-  app:
-    build: .
-    init: true
-    restart: unless-stopped
-    ports:
-      - '127.0.0.1:8765:8765'
+name: Publicar Delatam
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
     environment:
-      DELATAM_USER: ${DELATAM_USER:?Define DELATAM_USER en .env}
-      DELATAM_PASSWORD: ${DELATAM_PASSWORD:?Define DELATAM_PASSWORD en .env}
-      DELATAM_ORIGIN: http://127.0.0.1:8765
-    volumes:
-      - delatam_data:/var/lib/delatam
-    shm_size: '1gb'
-volumes:
-  delatam_data:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+
+      - name: Construir Delatam
+        env:
+          DELATAM_APP_URL: ${{ vars.DELATAM_APP_URL }}
+        run: python scripts/build_front.py --pages dist
+
+      - name: Subir aplicación
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@v4
