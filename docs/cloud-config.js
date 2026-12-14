@@ -1,1 +1,1 @@
-window.DELATAM_CLOUD = {"repo": "", "branch": "main"};
+window.DELATAM_CLOUD = {"repo": "SantiagoRivSal/Delatam", "branch": "main"};

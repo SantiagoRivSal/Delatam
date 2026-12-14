@@ -1,5 +1,7 @@
 # Delatam — modo local + GitHub Pages / Actions
 
+Para instalar esta entrega completa en GitHub y solucionar el error de artefactos, consulta primero `INSTALAR_GITHUB.md`.
+
 El código original local permanece intacto. Los procesos en GitHub reutilizan `back/server.py` y los conectores existentes. La web es una exportación de los datos visibles en SQLite; **no es una API HTTP en directo ni una base transaccional multiusuario**.
 
 ## Instalar en el repositorio existente
