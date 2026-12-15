@@ -74,3 +74,74 @@ def retrieve(url,network,limit,seconds):
   finally:
    context.close();browser.close()
  return files,pages,issues
+
+
+def economic_tab(url,network,seconds=15):
+ """Read the public Datos Económicos tab; no downloads, forms or submissions."""
+ from playwright.sync_api import sync_playwright
+ from .crawler import canon,ensure_public,UA
+ from .expansion import economic_meta
+ from types import SimpleNamespace
+ import os
+ hosts=('www.contratacion.euskadi.eus','contratacion.euskadi.eus','www.euskadi.eus','euskadi.eus')
+ if not canon(url) or u.urlsplit(url).hostname not in hosts or '/anuncio_contratacion/' not in u.urlsplit(url).path or DENY.search(url):raise PermissionError('Ficha económica no autorizada')
+ ensure_public(url)
+ if not network.allowed(url,seconds):raise PermissionError('robots.txt impide la consulta')
+ end=time.monotonic()+seconds
+ def ms():return max(1,int((end-time.monotonic())*1000))
+ with sync_playwright() as pw:
+  opts={'headless':True,'timeout':ms()}
+  if os.environ.get('DELATAM_CHROMIUM'):opts['executable_path']=os.environ['DELATAM_CHROMIUM']
+  browser=pw.chromium.launch(**opts)
+  context=browser.new_context(user_agent=UA,service_workers='block',accept_downloads=False)
+  count=0;allowed={}
+  def guard(route):
+   nonlocal count
+   count+=1;r=route.request;v=r.url;h=u.urlsplit(v).hostname or ''
+   try:
+    if count>120 or ms()<=1 or not canon(v) or not (h=='euskadi.eus' or h.endswith('.euskadi.eus')) or DENY.search(v) or r.method not in ('GET','HEAD') or r.resource_type in ('image','font','media'):return route.abort()
+    if v not in allowed:
+     ensure_public(v);allowed[v]=network.allowed(v,max(1,ms()/1000))
+    if allowed[v]:return route.continue_()
+   except Exception:pass
+   route.abort()
+  context.route('**/*',guard)
+  try:
+   page=context.new_page();page.goto(url,wait_until='domcontentloaded',timeout=ms())
+   pattern=re.compile(r'^\s*Datos\s+Econ[oó]micos\s*$',re.I)
+   clicked=False;best={'estimated_value':None,'budget_net':None,'budget_gross':None}
+   # Some portals render the notice in an iframe; only inspect approved institutional frames.
+   def frames():return [f for f in page.frames if u.urlsplit(f.url).hostname in hosts]
+   def sample():
+    for frame in frames():
+     try:
+      panels=frame.locator('[role=tabpanel]:visible')
+      text=' '.join(panels.all_inner_texts()) if panels.count() else frame.locator('body').inner_text(timeout=min(1000,ms()))
+      # A visible summary may contain net while the tab contains gross and estimated.
+      found=economic_meta(SimpleNamespace(words=[text]))
+      for k in best:
+       if found.get(k) is not None:best[k]=found[k]
+     except Exception:continue
+   sample()
+   if all(v is not None for v in best.values()):return best
+   for frame in frames():
+    for locator in (frame.get_by_role('tab',name=pattern),frame.get_by_role('link',name=pattern),frame.get_by_role('button',name=pattern),frame.get_by_text(pattern,exact=True)):
+     for i in range(min(locator.count(),8)):
+      control=locator.nth(i)
+      if control.is_visible():
+       try:control.click(timeout=min(3000,ms()));clicked=True;break
+       except Exception:continue
+     if clicked:break
+    if clicked:break
+   # Wait for the actual economic values, not the net label already visible in the summary.
+   until=min(end,time.monotonic()+(6 if clicked else 2))
+   while time.monotonic()<until:
+    sample()
+    if all(v is not None for v in best.values()):break
+    page.wait_for_timeout(min(250,ms()))
+   if u.urlsplit(page.url).hostname not in hosts:raise PermissionError('Navegación fuera del portal')
+   if not any(v is not None for v in best.values()):raise ValueError('No se localizaron importes en la pestaña económica visible')
+   return best
+
+  finally:
+   context.close();browser.close()

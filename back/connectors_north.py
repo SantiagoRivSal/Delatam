@@ -79,6 +79,9 @@ def euskadi(fetch,group):
   if reg!='Euskadi':continue
   o=make(title,org,reg,uid,href,'KontratazioA '+group,pick(row,'status','statusEs','estado','estadoTramitacion','contractingNoticeStatus','statusCode'),pick(row,'submissionDeadline','deadline','fechaLimite','fechaLimitePresentacion','tenderSubmissionDeadline'),amount(pick(row,'budget','estimatedValue','presupuesto','importe')),kind='Referencia' if group=='Contracts' else None)
   if o:
+   fields={'budget_gross':amount(pick(row,'budgetWithTax','budgetGross','presupuestoConIVA')),'budget_net':amount(pick(row,'budgetWithoutTax','budgetNet','presupuestoSinIVA')),'estimated_value':amount(pick(row,'estimatedValue','valorEstimado'))}
+   value,meta=select_economic(fields,href)
+   if meta is not None:o['amount']=value;o['economic']=meta
    o['document_links']=attachment_links(row);out.append(o)
  if not rr and raw:raise ValueError('Respuesta sin colección reconocida; revisar OpenAPI')
  if rr and not any(pick(x,'titleEs','title','objectEs','object','contractObjectEs','contractObject','descriptionEs','description','objeto','titulo','nombre') for x in rr):raise ValueError('Campos de anuncio no reconocidos; claves de ejemplo: '+', '.join(map(str,rr[0].keys()))[:400])
@@ -107,6 +110,8 @@ def cyl(fetch):
   title=pick(r,'titulo');uid=pick(r,'codigo_contrato') or title;link=pick(r,'enlace_de_publicacion');link=link if link.startswith('https://') else 'https://analisis.datosabiertos.jcyl.es/explore/dataset/contratos-ordinarios/'
   o=make(title,pick(r,'organo'),'Castilla y León',uid,link,'JCyL API','Formalizado',None,amount(pick(r,'presupuesto_de_licitacion_iva_incluido')),kind='Referencia')
   if o:
+   value,meta=select_economic({'budget_gross':o['amount'],'budget_net':None,'estimated_value':None},link)
+   if meta is not None:o['amount']=value;o['economic']=meta
    o['document_links']=attachment_links(r);out.append(o)
  return raw,out
 def galicia(fetch):
@@ -139,10 +144,36 @@ def placsp(fetch,url=PLACSP):
 # Generic REST aliases are retained for older formats; no dates/status are fabricated.
 EUS_TITLE=('contratacion_titulo_contrato','contratacion_objeto_contrato','titulo','title','titleEs','objeto','object','nombre','descripcion','description','objectEs','contractObject','objetoContrato','objetoDelContrato','nombreContrato','documentName')
 EUS_OBJECT=('contratacion_objeto_contrato','objetoContrato','contractObject','description','documentDescription')
-EUS_ORG=('contratacion_poder_adjudicador','contratacion_organo_contratacion','contratacion_entidad_impulsora','organismo','organo','entidad','contractingAuthority','poderAdjudicador')
+EUS_ORG=('contratacion_poder_adjudicador','contratacion_poder_adjudicador_titulo','contratacion_organo_contratacion','contratacion_entidad_impulsora','organismo','organo','entidad','contractingAuthority','poderAdjudicador')
 EUS_DEADLINE=('contratacion_fecha_limite','contratacion_fecha_limite_presentacion','contratacion_fecha_limite_presentacion_ofertas','contratacion_fecha_limite_presentacion_de_ofertas','contratacion_fecha_fin_presentacion','contratacion_plazo_presentacion_ofertas','fechaLimite','deadline','submissionDeadline','fechaLimitePresentacion','fechaFinPresentacion','plazoPresentacion','tenderSubmissionDeadline')
 
-def euskadi_json(fetch):
+def euskadi_links(row, *keys):
+ """The catalogue may provide URL strings or lists; only official HTTPS notice paths."""
+ result=[]
+ for key in keys:
+  value=row.get(key)
+  for link in value if isinstance(value,list) else [value]:
+   if not isinstance(link,str):continue
+   link=link.strip();parsed=urllib.parse.urlsplit(link)
+   if parsed.scheme=='https' and parsed.hostname in ('www.contratacion.euskadi.eus','contratacion.euskadi.eus','www.euskadi.eus','euskadi.eus') and not parsed.username and not parsed.password and '/anuncio_contratacion/' in parsed.path and link not in result:result.append(link)
+ return result
+
+ECONOMIC_FIELDS=(('budget_gross','Presupuesto del contrato con IVA'),('budget_net','Presupuesto del contrato sin IVA'),('estimated_value','Valor estimado'))
+
+def localized_amount(v):
+ """Spanish grouping for portal labels; canonical decimal dot otherwise."""
+ if isinstance(v,str) and re.fullmatch(r'\d{1,3}(?:\.\d{3})+',v.strip()):v=v.replace('.','')
+ return amount(v)
+
+def select_economic(fields, source_url):
+ """Display gross first, then net, then estimated; keep their bases distinct."""
+ for key,label in ECONOMIC_FIELDS:
+  value=fields.get(key)
+  if isinstance(value,(int,float)) and 0<=value<1e12:
+   return value,{**fields,'source_url':source_url,'basis':label,'amount_field':key}
+ return None,None
+
+def euskadi_json(fetch, detail_fetch=None, detail_limit=None, economic_browser=None):
  raw=json.loads(fetch(EUS_JSON));out=[];issues=[]
  rr=records(raw)
  if not rr and isinstance(raw,dict):
@@ -151,6 +182,8 @@ def euskadi_json(fetch):
    if rr:break
  if not rr:raise ValueError('Colección JSON no reconocida; comprobar esquema de descarga')
  missing_title=missing_deadline=missing_org=missing_id=0
+ checked=found=failed=detail_pages=pending=0
+ time_exhausted=False
  for r in rr:
   title=pick(r,*EUS_TITLE);description=pick(r,*EUS_OBJECT);org=pick(r,*EUS_ORG)
   if not title:missing_title+=1;continue
@@ -161,6 +194,19 @@ def euskadi_json(fetch):
   if not href.startswith('https://'):href=EUS_JSON
   published=pick(r,'contratacion_fecha_de_publicacion_documento','fechaPublicacion','published')
   uid=pick(r,'id','documentId','contractId','contractingNoticeId','reference') or (href if href!=EUS_JSON else '') or ('|'.join((exp,org,title,published)) if exp else '')
+  # The catalogue exports physicalUrl/friendlyUrl, not documentUrl in the current schema.
+  friendly_urls=euskadi_links(r,'friendlyUrl')
+  detail_urls=euskadi_links(r,'friendlyUrl','physicalUrl')
+  for link in euskadi_links({'url':href},'url'):
+   if link not in detail_urls:detail_urls.append(link)
+  xml_urls=[link for link in euskadi_links(r,'dataXML') if '/es_doc/data/' in urllib.parse.urlsplit(link).path]
+  metadata_urls=euskadi_links(r,'metadataXML')
+  # Refuse structured links for a different notice when the catalogue supplies a detail path.
+  def notice_id(link):return urllib.parse.urlsplit(link).path.split('/anuncio_contratacion/',1)[1].split('/es_doc/',1)[0].split('/r01Index/',1)[0] if '/contenidos/' in urllib.parse.urlsplit(link).path else None
+  known_ids={notice_id(link) for link in detail_urls if notice_id(link)}
+  if known_ids:xml_urls=[link for link in xml_urls if notice_id(link) in known_ids]
+  if detail_urls:href=detail_urls[0]
+  if not uid:uid=href if detail_urls else ''
   if not uid:missing_id+=1;continue
   location=pick(r,'contratacion_lugar_ejecucion','nuts','nutsCode','codigoNUTS','placeOfPerformance','lugarEjecucion');reg=region(location) if location else 'Euskadi'
   if reg!='Euskadi':continue
@@ -172,9 +218,26 @@ def euskadi_json(fetch):
   o=make(title,org,reg,uid,href,'Open Data Euskadi JSON',status,deadline,amount(pick(r,'contratacion_presupuesto_sin_iva','contratacion_presupuesto_licitacion_sin_iva','presupuesto','importe','budget')),description=description)
   if o:
    o.update(expediente=exp or None,source_updated=date(published),document_links=attachment_links(r),cpv=pick(r,'contratacion_cpv','cpv','codigoCPV'),notice_type=pick(r,'contratacion_tipo_anuncio'),source_status=status)
+   o['source_urls']=detail_urls
+   json_fields={'budget_gross':localized_amount(pick(r,'contratacion_presupuesto_con_iva','contratacion_presupuesto_licitacion_con_iva')),'budget_net':localized_amount(pick(r,'contratacion_presupuesto_sin_iva','contratacion_presupuesto_licitacion_sin_iva')),'estimated_value':localized_amount(pick(r,'contratacion_valor_estimado','valorEstimado','estimatedValue'))}
+   json_value,json_meta=select_economic(json_fields,EUS_JSON)
+   if json_meta is not None:o['amount']=json_value;o['economic']=json_meta
+   o['economic_source_links']={'dataXML':xml_urls,'metadataXML':metadata_urls}
+   from . import tender_policy
+   if detail_fetch and o['amount'] is None and o['kind']=='Licitación' and tender_policy.evaluate(o)['status'] in ('admitida','revision') and detail_urls:
+    if time_exhausted or (detail_limit is not None and checked>=detail_limit):pending+=1
+    else:
+     checked+=1
+     from .expansion import enrich_euskadi_economics
+     result=enrich_euskadi_economics(o,detail_fetch,economic_browser,links=friendly_urls or detail_urls)
+     detail_pages+=result['pages'];found+=int(o.get('amount') is not None)
+     if result.get('timeout'):time_exhausted=True
+     if result.get('status')!='ok':issues.extend(result.get('issues',[])[:2])
+     if o['amount'] is None:failed+=1
    out.append(o)
+ if failed or pending:issues.append(f'Datos económicos Euskadi: {found}/{checked} fichas con importe económico identificado; {failed} sin recuperar; {pending} pendientes por límite de consulta.')
  if missing_title==len(rr):raise ValueError('Campos de anuncio no reconocidos; claves de ejemplo: '+', '.join(map(str,rr[0].keys()))[:400])
  if missing_title or missing_id:issues.append(f'{missing_title} registros sin título; {missing_id} sin identificador publicable.')
  if missing_deadline:issues.append(f'{missing_deadline} referencias sin fecha límite explícita; no se consideran abiertas.')
  if missing_org:issues.append(f'{missing_org} referencias sin órgano identificado en el JSON.')
- return {'scanned':len(rr),'north':len(out),'pages':1,'active':sum(o['kind']=='Licitación' for o in out),'payload':raw,'issues':issues},out
+ return {'scanned':len(rr),'north':len(out),'pages':1+detail_pages,'active':sum(o['kind']=='Licitación' for o in out),'payload':raw,'issues':issues,'economic_checked':checked,'economic_found':found,'economic_pending':pending},out

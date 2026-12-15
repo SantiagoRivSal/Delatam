@@ -53,7 +53,7 @@ class LocalTest(unittest.TestCase):
     def test_api_state_and_persistence(self):
         state = json.loads(self.get('/api/state'))
         self.assertEqual(state['engine'], 'SQLite')
-        self.assertEqual(state['db']['version'], '2.6.7')
+        self.assertEqual(state['db']['version'], '2.6.9')
         self.assertEqual(len(state['db']['people']), 1000)
         self.assertEqual(state['db']['opportunities'], [])
         state['db']['staffing']['local_test_marker'] = True
@@ -61,6 +61,12 @@ class LocalTest(unittest.TestCase):
         with urlopen(req, timeout=15) as response:
             self.assertTrue(json.load(response)['ok'])
         self.assertTrue(json.loads(self.get('/api/state'))['db']['staffing']['local_test_marker'])
+
+    def test_version(self):
+        version=json.loads(self.get('/api/version'))
+        self.assertEqual(version['version'],'2.6.9')
+        self.assertEqual(version['project'],str(server.ROOT))
+        self.assertIn(b'PoC v2.6.9',self.get('/'))
 
     def test_jobs_and_404(self):
         for path in ('/api/jobs/tenders','/api/jobs/news'):

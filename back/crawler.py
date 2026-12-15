@@ -86,6 +86,17 @@ class Page(HTMLParser):
 def portal_id(url):
  s=u.unquote(url or '');m=re.search(r'expjaso(\d+)|/trazabilidad/(\d+)|[?&]idExpediente=(\d+)',s,re.I)
  return next((x for x in m.groups() if x),None) if m else None
+def notice_identity(url):
+ """Portal notice identity, including municipal expgebizkaia and other exp prefixes."""
+ try:
+  p=u.urlsplit(url or '')
+  if p.hostname not in ('www.contratacion.euskadi.eus','contratacion.euskadi.eus','www.euskadi.eus','euskadi.eus','www.euskadi.net','euskadi.net'):return None
+  m=re.search(r'/((?:exp)[a-z]+[0-9]+)/',u.unquote(p.path)+'/',re.I)
+  if m:return m[1].lower()
+  pid=portal_id(url)
+  return 'expjaso'+pid if pid else None
+ except ValueError:return None
+
 def roots(o):
  out=[]
  for link in [o.get('url',''),*o.get('document_links',[]),*o.get('source_urls',[])]:

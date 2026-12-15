@@ -95,3 +95,19 @@ Cambios:
 - No se añaden dependencias ni se cambia el modelo SQL, filtros estratégicos, puntuaciones o interfaz salvo textos de diagnóstico.
 
 Validación: tests/test_v267.py y pruebas anteriores v23, v25, v26, v263, v264, radar, licitación y pruebas UI v264, v265, v266. Fixtures aisladas. Los nuevos conectores y campos adicionales no están validados en vivo por falta de conexión DNS del entorno. No se garantiza el número de resultados ni que desaparezcan todos los errores de red. Ninguna oportunidad inventada en la semilla distribuida.
+
+
+Edición local — sustitución de resultados de búsqueda
+- Nueva búsqueda de licitaciones o radar: archiva y sustituye los resultados activos de esa sección.
+- Continuar búsqueda: acumula sin duplicados.
+- Monitor y tarjetas sincronizados con el conjunto activo; respaldo de resultados sustituidos en raw_records.
+- Persistencia de los monitores y cursores tras reiniciar.
+
+Actualización de planificación: dimensionamiento por alcance, presupuesto y plazo; 12 perfiles editables, mínimos documentales candidatos, dedicación por perfil, FTE y costes diferenciados. Sin cambios de datos ni de scraping.
+
+Actualización económica: reconocimiento de enlaces del catálogo de Euskadi, lectura del presupuesto sin IVA de fichas públicas, trazabilidad y pruebas locales.
+
+
+v2.6.8 — Arranque limpio en 8766; diagnóstico /api/version; presupuestos brutos, netos y valores estimados diferenciados con fallback etiquetado.
+
+2.6.9 — Corrección del conector RSS de Euskadi, extractor económico común, identificación de expedientes municipales, reintento individual y diagnóstico de lectura.

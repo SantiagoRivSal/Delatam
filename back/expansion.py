@@ -93,8 +93,10 @@ def placsp(fetch,url=cn.PLACSP,max_pages=None,start=None,check=None):
    status=first(e,'ContractFolderStatusCode');terms=children(e,'TenderSubmissionDeadlinePeriod');d=first(terms[0],'EndDate') if terms else '';hour=first(terms[0],'EndTime') if terms else ''
    link=next((x.get('href','') for x in e if local(x)=='link' and x.get('rel','alternate')=='alternate'),'');link=link.replace('http://contrataciondelestado.es/','https://contrataciondelestado.es/').replace('http://contrataciondelsectorpublico.gob.es/','https://contrataciondelsectorpublico.gob.es/')
    cpv=' '.join(x.text.strip() for x in children(pp,'ItemClassificationCode') if x.text)
-   # Actual tender budget (not estimated overall value incl. options).
-   val=cn.amount(first(pp,'TaxExclusiveAmount'))
+   # The project's monetary total, not a random amount from an individual lot.
+   monetary=direct(pp,'BudgetAmount')
+   fields={'budget_net':cn.amount(first(monetary,'TaxExclusiveAmount')) if monetary is not None else cn.amount(first(pp,'TaxExclusiveAmount')), 'budget_gross':cn.amount(first(monetary,'TotalAmount')) if monetary is not None else None, 'estimated_value':cn.amount(first(monetary,'EstimatedOverallContractAmount')) if monetary is not None else cn.amount(first(pp,'EstimatedOverallContractAmount'))}
+   val,economic=cn.select_economic(fields,link)
    exp=first(e,'ContractFolderID');opened=norm(status) in ('pub','abierto','publicado','publicada','en plazo')
    # Preserve newest notice even if it is now closed; do not resurrect older open notices.
    key=uid or (org+'|'+exp if exp and org else link)
@@ -102,6 +104,7 @@ def placsp(fetch,url=cn.PLACSP,max_pages=None,start=None,check=None):
    if key in latest and latest[key][0]>=updated:continue
    o=make(title,org,reg,key,link,label,status,d,hour,val,cpv,opened=opened,updated=updated,expediente=exp)
    if o:
+    if economic is not None:o['economic']=economic
     o['regions']=list(dict.fromkeys(region(c) for c in codes if region(c)));o['document_links']=list(dict.fromkeys(x.text.strip() for x in children(e,'URI') if x.text and x.text.strip().startswith('https://')))[:40]
    latest[key]=(updated,o)
   dates=[d for d in dates if re.fullmatch(r'\d{4}-\d{2}-\d{2}',d)];oldest=min(dates) if dates else oldest
@@ -118,6 +121,8 @@ class HTML(HTMLParser):
   a=dict(attrs)
   if tag in ('script','style'):self.skip+=1
   if tag=='a':self.href=a.get('href');self.anchor=[]
+  if tag=='link' and 'canonical' in a.get('rel','').lower().split():self.links.append((a.get('href',''),'canonical'))
+  if tag=='iframe':self.links.append((a.get('src',''),'iframe'))
  def handle_endtag(self,tag):
   if tag in ('script','style') and self.skip:self.skip-=1
   if tag=='a' and self.href:self.links.append((self.href,' '.join(self.anchor).strip()));self.href=None
@@ -126,6 +131,104 @@ class HTML(HTMLParser):
 
 def html(raw):
  p=HTML();p.feed(raw.decode('utf-8','replace') if isinstance(raw,bytes) else raw);return p
+
+def economic_meta(content):
+ """Read and keep all three explicit Spanish economic fields separately."""
+ s=' '.join(content.words);n=norm(s)
+ number=r'(?:[0-9]{1,3}(?:[.\s][0-9]{3})+|[0-9]+)(?:,[0-9]{1,2})?'
+ def field(pattern):
+  vals=[]
+  for m in re.finditer(r'(?:'+pattern+r')\s*:?\s*(?:€\s*)?('+number+r')(?![\d.,])',n):
+   v=cn.amount(re.sub(r'[.\s]','',m[1]).replace(',','.'))
+   if v is not None:vals.append(v)
+  return vals[0] if vals and len(set(vals))==1 else None
+ return {'budget_net':field(r'precio licitacion iva excluido|presupuesto del contrato sin iva|presupuesto de licitacion sin iva|presupuesto base de licitacion sin iva'), 'budget_gross':field(r'presupuesto del contrato con iva|presupuesto de licitacion con iva'), 'estimated_value':field(r'valor estimado(?: del contrato)?')}
+
+def enrich_euskadi_economics(o, fetch, economic_browser=None, links=None, initial=None, check=None):
+ """One read-only extractor for every Euskadi notice, irrespective of feed.
+ Keep explicit amounts, record failures separately from absence of a budget.
+ initial maps a URL to a parsed HTML page already obtained by RSS.
+ """
+ from .crawler import canon
+ from . import crawler
+ check=check or (lambda:None)
+ initial=initial or {};existing=o.get('economic') or {}
+ fields={k:existing.get(k) for k,_ in cn.ECONOMIC_FIELDS}
+ urls=cn.euskadi_links({'links':links if links is not None else [o.get('url'),*o.get('source_urls',[])]},'links')
+ # Prefer human-facing notice routes; skip XML, metadata and unrelated files.
+ urls=[x for x in urls if not re.search(r'/r01Index/|/es_doc/data/|\.(?:xml|pdf|zip|jpg|png)(?:$|[?#])',x,re.I)]
+ urls.sort(key=lambda x:('/contenidos/' in u.urlsplit(x).path,))
+ result={'status':'no_link','pages':0,'issues':[],'attempted_urls':[]}
+ source=existing.get('source_url');seen=set();recovered=set()
+ def merge(values,link):
+  nonlocal source
+  if any(values.get(k) is not None for k in fields):
+   for k in fields:
+    if values.get(k) is not None:fields[k]=values[k];recovered.add(k)
+   source=link
+ def issue(link,e):result['issues'].append(f'{link}: {str(e)[:250]}')
+ for link in urls:
+  if link in seen:continue
+  seen.add(link);result['attempted_urls'].append(link)
+  try:
+   check()
+   doc=initial.get(link)
+   if doc is None:result['pages']+=1;doc=html(fetch(link,'text/html'))
+   merge(economic_meta(doc),link)
+   # Follow only explicit canonical/iframe notice URLs for the SAME expediente.
+   pid=crawler.notice_identity(link)
+   for href,label in doc.links:
+    if label not in ('canonical','iframe'):continue
+    candidate=canon(href,link)
+    if candidate and pid and crawler.notice_identity(candidate)==pid and cn.euskadi_links({'url':candidate},'url') and candidate not in urls:urls.append(candidate)
+  except InterruptedError:raise
+  except Exception as e:
+   issue(link,e)
+   if isinstance(e,TimeoutError) and 'Límite de tiempo de la fuente' in str(e):result['timeout']=True;break
+  if any(k not in recovered for k in fields) and economic_browser:
+   try:
+    check();result['pages']+=1;merge(economic_browser(link),link)
+   except InterruptedError:raise
+   except Exception as e:
+    issue(link,e)
+    if isinstance(e,TimeoutError) and 'Límite de tiempo de la fuente' in str(e):result['timeout']=True;break
+  if len(recovered)==len(fields):break
+ value,meta=cn.select_economic(fields,source)
+ if meta:
+  o['amount']=value;o['economic']=meta
+  result['status']='ok' if len(recovered)==len(fields) else ('partial' if recovered or not result['issues'] else 'failed')
+ elif urls:result['status']='failed' if result['issues'] else 'not_found'
+ o['economic_attempt']={k:v for k,v in result.items() if k!='pages'}
+ return result
+
+def economic_xml(raw):
+ """Read explicit economic field names only. Unknown schemas fall back to HTML.
+ XML decimal dot is canonical; a single dot followed by three digits is ambiguous
+ and is not accepted unless the value is explicitly formatted with a decimal comma.
+ """
+ empty={'budget_net':None,'budget_gross':None,'estimated_value':None}
+ if re.search(br'<!\s*(?:DOCTYPE|ENTITY)',raw if isinstance(raw,bytes) else raw.encode(),re.I):return empty
+ try:root=ET.fromstring(raw)
+ except (ET.ParseError,ValueError):return empty
+ aliases={
+  'budget_net':('presupuestodelcontratosiniva','presupuestocontratosiniva','presupuestosiniva','presupuestolicitacionsiniva','presupuestodelicitacionsiniva','presupuestobasedelicitacionsiniva','preciolicitacionivaexcluido'),
+  'budget_gross':('presupuestodelcontratoconiva','presupuestocontratoconiva','presupuestoconiva','presupuestolicitacionconiva','presupuestodelicitacionconiva'),
+  'estimated_value':('valorestimado','valorestimadodelcontrato')}
+ def key(s):return re.sub(r'[^a-z0-9]','',norm(s.rsplit('}',1)[-1])).removeprefix('contratacion')
+ def money(s):
+  s=s.strip().replace('€','').strip()
+  if re.fullmatch(r'(?:\d{1,3}(?:[. ]\d{3})+|\d+),\d{1,2}',s):s=s.replace('.','').replace(' ','').replace(',','.')
+  elif not re.fullmatch(r'\d+(?:\.\d{1,2})?',s):return None
+  return cn.amount(s)
+ collected={k:[] for k in aliases}
+ for e in root.iter():
+  names=[key(e.tag)]+[key(v) for k,v in e.attrib.items() if key(k) in ('name','nombre','id','key','label','campo')]
+  for k,options in aliases.items():
+   if any(n in options for n in names):
+    value=(e.text or '').strip() or next((v for a,v in e.attrib.items() if key(a) in ('value','valor')), '') or next(((c.text or '').strip() for c in e if key(c.tag) in ('value','valor')), '')
+    v=money(value)
+    if v is not None:collected[k].append(v)
+ return {k:vs[0] if vs and len(set(vs))==1 else None for k,vs in collected.items()}
 
 def detail_meta(content,region_name):
  s=' '.join(content.words);n=norm(s)
@@ -141,7 +244,7 @@ def detail_meta(content,region_name):
  codes=re.findall(r'\bES\d{2,3}\b',s)
  reg=north_only(codes) if codes else region_name
  open_signal=bool(re.search(r'(?:estado(?: de la tramitacion)?\s*:?\s*(?:abierto|en plazo)|en prazo de presentacion de ofertas)',n)) or (region_name=='Navarra' and bool(m) and not bad)
- return d,hour,not bad and open_signal,org[1][:220] if org else '',cn.amount(price[1].replace('.','') if price and ',' not in price[1] else price[1]) if price else None,cpv,reg
+ return d,hour,not bad and open_signal,org[1][:220] if org else '',economic_meta(content)['budget_net'],cpv,reg
 
 def nav_portal(fetch):
  p=html(fetch(NAV_LIST,'text/html'));out=[];issues=[];seen=set();count=0
@@ -154,24 +257,48 @@ def nav_portal(fetch):
   try:
    doc=html(fetch(url,'text/html'));d,h,ok,org,val,cpv,reg=detail_meta(doc,'Navarra');uid=u.parse_qs(v.query).get('Cod',u.parse_qs(v.query).get('cod',[url]))[0]
    o=make(title,org,reg,uid,url,'Navarra portal oficial','Anuncio con plazo publicado' if d and ok else 'Estado pendiente o cerrado',d,h,val,cpv,opened=ok and bool(d))
-   if o:o['acquisition']='web_live';out.append(o)
+   if o:
+    value,meta=cn.select_economic(economic_meta(doc),url)
+    if meta is not None:o['amount']=value;o['economic']=meta
+    o['acquisition']='web_live';out.append(o)
   except Exception as e:issues.append(str(e))
  return {'pages':1+count,'scanned':len(seen),'active':sum(o['kind']=='Licitación' for o in out),'issues':issues},out
 
-def regional_rss(fetch,url,reg,label):
+def regional_rss(fetch,url,reg,label,economic_browser=None,check=None):
  root=ET.fromstring(fetch(url,'application/rss+xml'));out=[];issues=[];checked=0;entries=children(root,'item')
+ economic_checked=economic_found=economic_pending=extra_pages=0;exhausted=False
+ check=check or (lambda:None)
  for e in entries[:100]:
   title=first(e,'title');href=first(e,'link');desc=first(e,'description');uid=first(e,'guid') or href
   v=u.urlsplit(href);allowed=('euskadi.eus','euskadi.net') if reg=='Euskadi' else ('contratosdegalicia.gal','xunta.gal')
   if v.scheme!='https' or not any(v.hostname==x or (v.hostname or '').endswith('.'+x) for x in allowed):continue
-  d=h='';ok=False;org='';val=None;cpv='';r=reg
-  if checked<35:
-   checked+=1
-   try:d,h,ok,org,val,cpv,r=detail_meta(html(fetch(href,'text/html')),reg)
-   except Exception as ex:issues.append(str(ex))
+  d=h='';ok=False;org='';val=None;cpv='';r=reg;doc=None
+  if not exhausted and (reg=='Euskadi' or checked<35):
+   try:
+    check();checked+=1;doc=html(fetch(href,'text/html'));d,h,ok,org,val,cpv,r=detail_meta(doc,reg)
+   except InterruptedError:raise
+   except Exception as exc:
+    issues.append(f'{href}: {exc}')
+    if isinstance(exc,TimeoutError) and 'Límite de tiempo de la fuente' in str(exc):exhausted=True
   o=make(title,org,r,uid,href,label,'Plazo publicado' if d and ok else 'Anuncio RSS; vigencia por verificar',d,h,val,cpv,description=re.sub('<[^>]+>',' ',desc)[:600],opened=ok and bool(d))
-  if o:o['acquisition']='web_live';out.append(o)
- return {'pages':1+checked,'scanned':len(entries),'active':sum(o['kind']=='Licitación' for o in out),'issues':issues},out
+  if o:
+   if doc is not None:
+    value,meta=cn.select_economic(economic_meta(doc),href)
+    if meta is not None:o['amount']=value;o['economic']=meta
+    exp=re.search(r'\bExpediente\s*:\s*([^\s]+)', ' '.join(doc.words),re.I)
+    if exp:o['expediente']=exp[1]
+   if reg=='Euskadi':
+    from . import tender_policy
+    if tender_policy.evaluate(o)['status'] in ('admitida','revision') and not all((o.get('economic') or {}).get(k) is not None for k,_ in cn.ECONOMIC_FIELDS):
+     if exhausted:economic_pending+=1
+     else:
+      economic_checked+=1;result=enrich_euskadi_economics(o,fetch,economic_browser,initial={href:doc} if doc is not None else {},check=check)
+      extra_pages+=result['pages'];economic_found+=int(o.get('amount') is not None)
+      if result.get('timeout'):exhausted=True
+      if result['status']!='ok':issues.extend(result['issues'] or [f'{href}: extracción económica {result["status"]}'])
+   o['acquisition']='web_live';out.append(o)
+ if economic_pending:issues.append(f'{economic_pending} expedientes pendientes de consulta económica por tiempo de fuente.')
+ return {'pages':1+checked+extra_pages,'scanned':len(entries),'active':sum(o['kind']=='Licitación' for o in out),'issues':issues,'economic_checked':economic_checked,'economic_found':economic_found,'economic_pending':economic_pending},out
 
 def values(v):
  if isinstance(v,list):return [x for i in v for x in values(i)]
