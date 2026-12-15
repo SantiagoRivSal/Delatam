@@ -145,3 +145,61 @@ def economic_tab(url,network,seconds=15):
 
   finally:
    context.close();browser.close()
+
+def navarra_open_pages(network,check=lambda:None):
+ """Use the official read-only search form; follow visible pagination controls."""
+ from playwright.sync_api import sync_playwright
+ from .crawler import canon,ensure_public,UA
+ import os
+ url='https://hacienda.navarra.es/sicpportal/mtoBuscadorAnuncios.aspx'
+ if not network.allowed(url,30):raise PermissionError('robots.txt no permite el buscador')
+ pages=[];seen=set()
+ with sync_playwright() as pw:
+  opts={'headless':True,'timeout':60000}
+  if os.getenv('DELATAM_CHROMIUM'):opts['executable_path']=os.environ['DELATAM_CHROMIUM']
+  browser=pw.chromium.launch(**opts);context=browser.new_context(user_agent=UA,service_workers='block',accept_downloads=False)
+  allowed={}
+  def guard(route):
+   r=route.request;v=r.url;p=u.urlsplit(v)
+   try:
+    check()
+    if not canon(v) or p.hostname!='hacienda.navarra.es' or r.resource_type in ('image','font','media') or (r.method not in ('GET','HEAD') and not (r.method=='POST' and p.path.lower() in ('/sicpportal/mtobuscadoranuncios.aspx','/sicpportal/mtoanuncioslicitacion.aspx'))):return route.abort()
+    if v not in allowed:ensure_public(v);allowed[v]=network.allowed(v,30)
+    if allowed[v]:return route.continue_()
+   except Exception:pass
+   route.abort()
+  context.route('**/*',guard)
+  try:
+   page=context.new_page();page.set_default_timeout(30000);page.goto(url,wait_until='domcontentloaded',timeout=60000)
+   checkbox=page.get_by_role('checkbox',name=re.compile('plazo de presentaci[oó]n abierto',re.I))
+   if checkbox.count()!=1:checkbox=page.get_by_label(re.compile('plazo de presentaci[oó]n abierto',re.I))
+   if checkbox.count()!=1:checkbox=page.locator('input[type=checkbox][id*="plazo" i],input[type=checkbox][name*="plazo" i]')
+   if checkbox.count()!=1:raise ValueError('No se reconoció la casilla de plazo abierto')
+   checkbox.check()
+   button=page.get_by_role('button',name=re.compile(r'^\s*buscar\s*$',re.I))
+   if button.count()!=1:raise ValueError('No se reconoció el botón Buscar')
+   button.click();page.wait_for_load_state('domcontentloaded')
+   while True:
+    check()
+    links=tuple(sorted(set(page.locator('a[href*="AnunciosModalidad" i]').evaluate_all('(xs)=>xs.map(x=>x.href)'))))
+    if links in seen:return pages,['El buscador devolvió una página repetida; cobertura parcial.']
+    if not links:
+     if re.search(r'no se han encontrado|0\s+(?:anuncios|resultados)',page.locator('body').inner_text(),re.I):return pages+[page.content()]
+     raise ValueError('No se reconocieron los resultados del buscador')
+    seen.add(links);pages.append(page.content())
+    next_control=None
+    for loc in (page.get_by_role('button',name=re.compile(r'siguiente|p[aá]gina siguiente|^>+$',re.I)),page.get_by_role('link',name=re.compile(r'siguiente|^>+$',re.I)),page.locator('input[title*="siguiente" i],input[alt*="siguiente" i],input[id*="siguiente" i],input[id*="next" i]')):
+     for i in range(loc.count()):
+      if loc.nth(i).is_visible() and loc.nth(i).is_enabled():next_control=loc.nth(i);break
+     if next_control is not None:break
+    if next_control is None:
+     # If the page says there are more results, expose failure instead of claiming full coverage.
+     m=re.search(r'\b(\d+)\s+de\s+(\d+)\b',page.locator('body').inner_text())
+     if m and int(m[1])<int(m[2]):return pages,['Paginación del buscador no reconocida; cobertura parcial.']
+     break
+    next_control.click();page.wait_for_load_state('domcontentloaded')
+   return pages
+  except Exception as exc:
+   if pages:return pages,[str(exc)]
+   raise
+  finally:context.close();browser.close()

@@ -1,3 +1,6 @@
+2.6.9 R3 (radar-r3): fechas visibles y estructuradas, captación de artículos y contexto, cobertura y continuidad del radar, tabla de monitor y diagnóstico alineada con Licitaciones.
+2.6.9 R2 (captacion-r2): PLACSP con captación independiente, cursor en cortes, presupuesto temporal ampliado, REST next explícito, calidad y reconsulta económica, referencias pendientes.
+
 ===== ACTUALIZACION_RADAR_V261.txt =====
 DELATAM 2.6.1 — Radar estratégico sector público
 
@@ -111,3 +114,5 @@ Actualización económica: reconocimiento de enlaces del catálogo de Euskadi, l
 v2.6.8 — Arranque limpio en 8766; diagnóstico /api/version; presupuestos brutos, netos y valores estimados diferenciados con fallback etiquetado.
 
 2.6.9 — Corrección del conector RSS de Euskadi, extractor económico común, identificación de expedientes municipales, reintento individual y diagnóstico de lectura.
+
+2.6.9 R4: captación regional, plazos Navarra/Galicia, buscador abierto, ATOM sin topes globales predeterminados, optimización de deduplicación y escritura, TED paginable.

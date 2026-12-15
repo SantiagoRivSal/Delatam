@@ -25,7 +25,7 @@ class EconomicTest(unittest.TestCase):
   def browser(url):
    calls.append(url);return {'estimated_value':136212.,'budget_net':None,'budget_gross':164816.52}
   _,items=cn.euskadi_json(lambda u:json.dumps([row]),lambda *args:'<div>Datos Económicos</div>',economic_browser=browser)
-  self.assertEqual(calls,[row['friendlyUrl']]);self.assertEqual(items[0]['amount'],164816.52)
+  self.assertEqual(calls,[row['friendlyUrl'],row['physicalUrl'][0]]);self.assertEqual(items[0]['amount'],164816.52)
  def test_labelled_fallback(self):
   row=self.row();meta,items=cn.euskadi_json(lambda u:json.dumps([row]),lambda *args:'<p>Presupuesto del contrato sin IVA: 100.000</p>')
   self.assertEqual(items[0]['amount'],100000);self.assertEqual(items[0]['economic']['amount_field'],'budget_net');self.assertEqual(meta['economic_found'],1)

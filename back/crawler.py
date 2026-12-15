@@ -25,14 +25,14 @@ def ensure_public(url):
 class NoRedirect(req.HTTPRedirectHandler):
  def redirect_request(self,*a,**kw):return None
 class Network:
- def __init__(self):self.robots={};self.last={};self.opener=req.build_opener(NoRedirect())
+ def __init__(self,request_timeout=9):self.robots={};self.last={};self.opener=req.build_opener(NoRedirect());self.request_timeout=request_timeout
  def raw(self,url,limit,seconds):
   ensure_public(url)
   host=u.urlsplit(url).netloc;wait=.25-(time.monotonic()-self.last.get(host,0))
   if wait>0:time.sleep(wait)
   self.last[host]=time.monotonic()
   try:
-   with self.opener.open(req.Request(url,headers={'User-Agent':UA,'Accept':'text/html,application/pdf,application/zip,application/json;q=0.8,*/*;q=0.3'}),timeout=max(1,min(9,seconds))) as r:
+   with self.opener.open(req.Request(url,headers={'User-Agent':UA,'Accept':'text/html,application/pdf,application/zip,application/json;q=0.8,*/*;q=0.3'}),timeout=max(1,min(self.request_timeout,seconds))) as r:
     if int(r.headers.get('Content-Length') or 0)>limit:raise ValueError('Archivo supera límite')
     data=r.read(limit+1)
     if len(data)>limit:raise ValueError('Archivo supera límite')

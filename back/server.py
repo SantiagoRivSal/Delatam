@@ -20,6 +20,7 @@ from . import sector_policy
 CRAWL_LOCK=threading.Lock()
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 VERSION='2.6.9'
+BUILD='captacion-r4'
 PG=os.environ.get('DATABASE_URL'); LOCK=threading.RLock()
 if PG:
  import psycopg
@@ -74,32 +75,67 @@ def load(c):
 def stamp():return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
 def norm(v):return ''.join(ch for ch in unicodedata.normalize('NFD',str(v).strip().lower()) if unicodedata.category(ch)!='Mn')
 def identity(o):
- links=[o.get('url',''),*o.get('source_urls',[])]
- return {crawler.notice_identity(x) for x in links if isinstance(x,str) and crawler.notice_identity(x)}
+ links=[o.get('url',''),*o.get('source_urls',[]),*o.get('document_links',[])]
+ ids={crawler.notice_identity(x) for x in links if isinstance(x,str) and crawler.notice_identity(x)}
+ for x in links:
+  if not isinstance(x,str):continue
+  try:
+   p=urllib.parse.urlsplit(x);q=urllib.parse.parse_qs(p.query)
+   if p.hostname in ('www.contratosdegalicia.gal','contratosdegalicia.gal') and p.path.strip('/').lower()=='licitacion' and len(q.get('N',q.get('n',[])))==1 and q.get('N',q.get('n',[]))[0].isdigit():ids.add('galicia:'+q.get('N',q.get('n',[]))[0])
+   if p.hostname=='hacienda.navarra.es' and p.path.lower().endswith('/mtoanunciosmodalidad.aspx'):
+    codes=[v for k,vs in q.items() if k.lower()=='cod' for v in vs]
+    if len(codes)==1 and re.fullmatch(r'[A-Za-z0-9]+',codes[0]):ids.add('navarra:'+codes[0].lower())
+  except ValueError:pass
+ return ids
+def authority_key(v):
+ return re.sub(r'^\s*[a-z]\d{7}[a-z0-9]\s*[-–:]\s*','',norm(v or ''))
 def same_op(a,b):
  if a['id']==b['id'] or b['id'] in a.get('source_aliases',[]):return True
  if a.get('region')==b.get('region') and not a.get('news') and not b.get('news'):
   if a.get('url') and a.get('url')==b.get('url') and ('mtoAnunciosModalidad' in a['url'] or crawler.notice_identity(a['url'])):return True
-  if a.get('expediente') and b.get('expediente') and norm(a['expediente'])==norm(b['expediente']) and norm(a.get('org'))==norm(b.get('org')):return True
+  if a.get('expediente') and b.get('expediente') and norm(a['expediente'])==norm(b['expediente']) and authority_key(a.get('org')) and authority_key(a.get('org'))==authority_key(b.get('org')):return True
  if a.get('region')!=b.get('region') or a.get('origin')!='Público' or b.get('origin')!='Público':return False
  ia,ib=identity(a),identity(b)
  if ia and ib:return bool(ia&ib)
  if a.get('source') and a.get('source')==b.get('source') and a.get('source_id') and a.get('source_id')==b.get('source_id'):return True
  if a.get('url') and a.get('url')==b.get('url') and a.get('news') and b.get('news'):return True
  return False
+def match_keys(o):
+ keys={('id',o['id']),*(('id',x) for x in o.get('source_aliases',[]))}
+ reg=o.get('region');url=o.get('url');org=authority_key(o.get('org'))
+ if url and (o.get('news') or 'mtoAnunciosModalidad' in url or crawler.notice_identity(url)):keys.add(('url',reg,url))
+ if o.get('expediente') and org:keys.add(('exp',reg,norm(o['expediente']),org))
+ if o.get('source') and o.get('source_id'):keys.add(('source',reg,o['source'],o['source_id']))
+ keys.update(('identity',reg,x) for x in identity(o))
+ return keys
+
+class NoticeIndex:
+ def __init__(self,items):
+  self.by_key={};self.order={}
+  for o in items:self.add(o)
+ def add(self,o):
+  oid=o['id'];self.order.setdefault(oid,len(self.order))
+  for key in match_keys(o):self.by_key.setdefault(key,{})[oid]=o
+ def find(self,o):
+  candidates={}
+  for k in match_keys(o):candidates.update(self.by_key.get(k,{}))
+  return next((v for v in sorted(candidates.values(),key=lambda v:self.order[v['id']]) if same_op(v,o)),None)
+
 def merge_notice(old,new):
  # Keep stable id, documentary work, manual fields and confirmed metadata; record every source.
  reviewed=False
  old_deadline=old.get('deadline');old_time=old.get('deadline_time')
  # Older versions of the same official stream cannot resurrect a closed notice.
+ if old.get('region') in ('Navarra','Galicia') and old.get('source_updated') and new.get('source_updated') and old['source_updated']>new['source_updated']:return old
  if old.get('source')==new.get('source') and old.get('source_updated') and new.get('source_updated') and old['source_updated']>new['source_updated']:return old
  # A secondary feed without a deadline cannot erase an explicit current deadline.
  if old.get('kind')=='Licitación' and new.get('kind')=='Referencia' and not new.get('deadline') and norm(new.get('source_status','')) not in ('adj','res','ev','anul','formalizado','adjudicado','cancelado','suspendido','desierto'):
-  new=dict(new);new.pop('kind',None);new.pop('source_status',None)
+  new=dict(new);new.pop('kind',None);new.pop('source_status',None);new.pop('opening_confirmed',None)
  old['sources_seen']=list(dict.fromkeys([*old.get('sources_seen',[]),old.get('source',''),new.get('source','')]))
  old['source_urls']=list(dict.fromkeys(x for x in [old.get('url'),*old.get('source_urls',[]),new.get('url'),*new.get('source_urls',[])] if x))[:30]
  old['document_links']=list(dict.fromkeys([*old.get('document_links',[]),*new.get('document_links',[])]))[:80]
  old['source_aliases']=list(dict.fromkeys([*old.get('source_aliases',[]),new['id']]))[:80]
+ if old.get('region') in ('Navarra','Galicia') and new.get('opening_confirmed') is False and new.get('kind')=='Referencia':old['opening_confirmed']=False
  for k in ('source_status','updated','source','source_id','acquisition','retrieved_at','news','published','source_updated','expediente','cpv','market_type','opening_confirmed','relevance','regions'):
   if new.get(k):old[k]=new[k]
  # Preserve the explicitly selected Euskadi VAT-inclusive budget against secondary feeds.
@@ -114,6 +150,8 @@ def merge_notice(old,new):
   if merged:old['economic']=merged
   else:old['economic']=old_e if keep_gross else new_e
  if new.get('economic_attempt') and (not old.get('economic_attempt') or not keep_gross):old['economic_attempt']=new['economic_attempt']
+ if new.get('economic_source_links'):
+  old['economic_source_links']={k:list(dict.fromkeys([*(old.get('economic_source_links') or {}).get(k,[]),*v])) for k,v in new['economic_source_links'].items()}
  for k in ('amount','deadline','deadline_time','kind','title','org','sector','description','skills'):
   if k=='amount' and (keep_gross or (old.get('economic') and not new.get('economic'))):continue
   if new.get(k) is not None and (not reviewed or k in ('deadline','deadline_time')):old[k]=new[k]
@@ -190,7 +228,9 @@ def check_cancel():
 def fetch(url,accept='application/json'):
  check_cancel()
  req=urllib.request.Request(url,headers={'User-Agent':UA,'Accept':accept})
- with urllib.request.urlopen(req,timeout=22 if accept=='application/atom+xml' else 12) as res:
+ request_timeout=max(5,int(os.getenv('DELATAM_ATOM_REQUEST_SECONDS','90'))) if accept=='application/atom+xml' else 12
+ remaining=getattr(LOCAL,'end',0)-time.monotonic() if getattr(LOCAL,'end',0) else request_timeout
+ with urllib.request.urlopen(req,timeout=max(0.1,min(remaining,request_timeout))) as res:
   raw=res.read(20_000_001)
   if len(raw)>20_000_000:raise ValueError('Respuesta demasiado grande')
   return raw
@@ -204,12 +244,12 @@ def commit_source(label,raw,items,error=None,append_meta=False,job_batch=False):
   for k in list(db.get('tender_sources',{})):
    if k.startswith('Noticias'):db.setdefault('news_sources',{})[k]=db['tender_sources'].pop(k)
   old=diag.get(label,{}) if append_meta else {}
-  meta={k:v for k,v in raw.items() if k in ('pages','scanned','north','active','oldest','next','issues','bounded','endpoint','discovered','checked','rejected','pending','target','window_settings','read_errors','cursor','economic_checked','economic_found','economic_pending')} if isinstance(raw,dict) else {}
+  meta={k:v for k,v in raw.items() if k in ('pages','scanned','north','active','oldest','next','issues','bounded','endpoint','discovered','checked','rejected','pending','target','window_settings','read_errors','cursor','economic_checked','economic_found','economic_pending','listing_pages','detail_pages','coverage')} if isinstance(raw,dict) else {}
   if error:
-   meta=dict(old,error=error,time=stamp(),status='error');message='ERROR: '+error
+   meta=dict(old,error=error,time=stamp(),status='partial' if old.get('pages') or old.get('selected') else 'error');message='INCIDENCIA: '+error
   else:
    if raw is not None:upsert(c,name('raw','records'),hashlib.sha256((label+stamp()+uuid.uuid4().hex).encode()).hexdigest(),{'source':label,'time':stamp(),'payload':raw})
-   accepted_ids=[];added=0;selected=0;opened=0;strategic_open=0;excluded=0;review=0
+   accepted_ids=[];added=0;selected=0;opened=0;strategic_open=0;excluded=0;review=0;index=NoticeIndex(db['opportunities'])
    for o in items:
     if o.get('news') and not radar_policy.active(o,settings=db.get('radar_windows')):continue
     if not opportunity_region(o):continue
@@ -219,9 +259,10 @@ def commit_source(label,raw,items,error=None,append_meta=False,job_batch=False):
      o['market_type']='contratación';tender_policy.annotate(o);sector_policy.annotate(o)
      status=o['tender_policy']['status'];strategic_open+=int(status=='admitida' and o.get('kind')=='Licitación');excluded+=int(status=='excluida');review+=int(status=='revision')
     selected+=1;opened+=int(o.get('kind')=='Licitación')
-    existing=next((x for x in db['opportunities'] if same_op(x,o)),None)
+    existing=index.find(o)
     if existing:merge_notice(existing,o)
     else:db['opportunities'].append(o);added+=1
+    index.add(existing or o)
     accepted_ids.append((existing or o)['id'])
    meta['accepted_ids']=sorted(set(accepted_ids))
    meta.update(active=opened,selected=selected,added=added,time=stamp(),status='partial' if meta.get('issues') or meta.get('bounded') or meta.get('next') or (key=='news_sources' and meta.get('pending')) else 'done')
@@ -230,18 +271,25 @@ def commit_source(label,raw,items,error=None,append_meta=False,job_batch=False):
    if key=='tender_sources':meta.update(strategic_open=strategic_open,excluded=excluded,review=review)
    batch_meta=copy.deepcopy(meta)
    if append_meta:
-    for k in ('pages','scanned','north','selected','active','added','strategic_open','excluded','review'):
+    for k in ('pages','scanned','north','selected','active','added','strategic_open','excluded','review','economic_checked','economic_found','economic_pending','listing_pages','detail_pages'):
      if isinstance(meta.get(k),int):meta[k]+=old.get(k,0) or 0
     # Earlier incidents remain in ETL logs; active diagnosis describes the latest block.
     if not meta.get('oldest') and old.get('oldest'):meta['oldest']=old['oldest']
-   if label in ATOM_LABELS and meta.get('issues') and not meta.get('pages'):
+   if label in (ATOM_LABELS.keys() | REST_LABELS.keys()) and meta.get('issues') and not meta.get('pages') and not old.get('pages'):
     meta.update(status='error',error=str(meta['issues'][0]))
    message=(f'{selected} señales estratégicas, {added} nuevas; {sum(meta.get("rejected",{}).values())} descartadas por el filtro.' if key=='news_sources' else f'{selected} referencias del Norte, {opened} con plazo vigente y apertura según fuente; {strategic_open} abiertas con encaje temático, {excluded} fuera de alcance, {review} por revisar; {added} nuevas.')
    if meta.get('issues'):message+=' Incidencias: '+str(meta['issues'][:3])[:500]
    if meta.get('next'):message+=' Quedan páginas por consultar.'
   diag[label]=meta
   log={'time':stamp(),'name':label,'message':message};state['logs'].append(log)
-  store(c,state)
+  if job_batch and not error:
+   changed=set(accepted_ids)
+   for o in db['opportunities']:
+    if o['id'] in changed:
+     tender_policy.annotate(o);sector_policy.annotate(o);upsert(c,name('core','opportunities'),o['id'],o)
+   upsert(c,name('reference','settings'),'settings',{k:v for k,v in db.items() if k not in TABLES})
+   upsert(c,name('audit','etl_logs'),hashlib.sha256(json.dumps(log,sort_keys=True).encode()).hexdigest(),log)
+  else:store(c,state)
  return (batch_meta if job_batch and not error else meta),log
 
 def update_sources(sources):
@@ -286,11 +334,17 @@ def news_sources():
  with LOCK,connect() as c:settings=load(c)['db']['radar_windows']
  return [('Noticias · '+x[0],lambda src=x:news.collect(src,settings=settings)) for x in news.SOURCES]
 def refresh_news():return update_sources(news_sources())
-def public_fetcher():
- net=crawler.Network()
+def public_fetcher(regional=False):
+ net=crawler.Network(request_timeout=45) if regional else crawler.Network()
  def get(url,accept='application/json'):
   check_cancel()
-  if accept=='text/html':return net(url,3_000_000,12)[0]
+  if accept=='text/html':
+   remaining=getattr(LOCAL,'end',0)-time.monotonic() if getattr(LOCAL,'end',0) else 45 if regional else 12
+   for attempt in range(3 if regional else 1):
+    try:return net(url,3_000_000,max(1,min(45 if regional else 12,remaining)))[0]
+    except Exception as exc:
+     if not regional or attempt==2 or not ex.atom_transient(exc) or isinstance(exc,urllib.error.HTTPError) and exc.code==429:raise
+     check_cancel();time.sleep(2**attempt);check_cancel()
   return fetch(url,accept)
  return get
 def euskadi_economic_browser(url):
@@ -308,7 +362,7 @@ def enrich_euskadi_items(raw,items):
   if not cn.euskadi_links({'links':[o.get('url'),*o.get('source_urls',[])]},'links'):continue
   if exhausted:pending+=1;continue
   result=ex.enrich_euskadi_economics(o,get,euskadi_economic_browser,check=check_cancel)
-  checked+=1;found+=int(o.get('amount') is not None);raw['pages']=raw.get('pages',0)+result['pages']
+  checked+=1;found+=int(o.get('amount') is not None);raw['detail_pages']=raw.get('detail_pages',0)+result['pages']
   if result.get('timeout'):exhausted=True
   if result['status']!='ok':raw.setdefault('issues',[]).extend(result['issues'] or [f'{o.get("url")}: extracción económica {result["status"]}'])
  for key,n in [('economic_checked',checked),('economic_found',found),('economic_pending',pending)]:
@@ -334,12 +388,28 @@ def retry_euskadi_economics(oid):
   state['logs'].append(log);store(c,state)
  return {'db':state['db'],'logs':[log],'economic_result':result}
 
-def ted_checked():
+ECONOMIC_LABEL='Completar datos económicos Euskadi'
+def complete_euskadi_pending():
+ with LOCK,connect() as c:
+  rows=[copy.deepcopy(o) for o in load(c)['db']['opportunities'] if not o.get('news') and o.get('region')=='Euskadi' and o.get('kind')=='Licitación' and tender_policy.evaluate(o)['status'] in ('admitida','revision') and not all((o.get('economic') or {}).get(k) is not None for k,_ in cn.ECONOMIC_FIELDS) and cn.euskadi_links({'links':[o.get('url'),*o.get('source_urls',[])]},'links')]
+ rows.sort(key=lambda o:(o.get('economic_attempt',{}).get('last_retry',''),o['id']))
+ items=[];issues=[];pages=0;found=0
+ for o in rows[:30]:
+  try:
+   check_cancel();result=ex.enrich_euskadi_economics(o,public_fetcher(),euskadi_economic_browser,check=check_cancel)
+  except (InterruptedError,TimeoutError) as e:issues.append(str(e));break
+  o['economic_attempt']['last_retry']=stamp();items.append(o);pages+=result['pages'];found+=int(o.get('amount') is not None)
+  if result['status']!='ok':issues.extend(result['issues'] or [o['id']+': '+result['status']])
+  if result.get('timeout'):break
+ return {'pages':0,'detail_pages':pages,'scanned':len(items),'economic_checked':len(items),'economic_found':found,'economic_pending':len(rows)-len(items),'issues':issues,'bounded':len(rows)>len(items)},items
+
+def ted_checked(start=1):
  def post(body):
   check_cancel();return ex.ted_post(body)
- return ex.ted(post)
+ return ex.ted(post,start=start)
 def tender_sources():
- return [('Euskadi API · Contracting Notices',lambda:cn.euskadi(fetch,'Contracting Notices')),('Euskadi API · Contracts',lambda:cn.euskadi(fetch,'Contracts')),('Euskadi JSON 90 días',lambda:cn.euskadi_json(fetch,public_fetcher(),economic_browser=euskadi_economic_browser)),('Euskadi RSS oficial',lambda:ex.regional_rss(public_fetcher(),ex.EUS_RSS,'Euskadi','Euskadi RSS oficial',economic_browser=euskadi_economic_browser,check=check_cancel)),('Navarra CKAN',lambda:cn.navarra(fetch)),('Navarra portal oficial',lambda:ex.nav_portal(public_fetcher())),('Castilla y León API · histórico',lambda:cn.cyl(fetch)),('Galicia RSS oficial · últimas publicaciones',lambda:ex.regional_rss(public_fetcher(),ex.GAL_RECENT,'Galicia','Galicia RSS oficial')),('Galicia RSS oficial · cierre próximo',lambda:ex.regional_rss(public_fetcher(),ex.GAL_DEADLINE,'Galicia','Galicia RSS oficial')),('PLACSP ATOM · Norte',lambda:ex.placsp(fetch)),('PLACSP agregada ATOM · Norte',lambda:ex.placsp(fetch,cn.AGG)),('TED UE · Norte',ted_checked)]
+ return [('Euskadi API · Contracting Notices',lambda:cn.euskadi(fetch,'Contracting Notices')),('Euskadi API · Contracts',lambda:cn.euskadi(fetch,'Contracts')),('Euskadi JSON 90 días',lambda:cn.euskadi_json(fetch,public_fetcher(),economic_browser=euskadi_economic_browser)),('Euskadi RSS oficial',lambda:ex.regional_rss(public_fetcher(),ex.EUS_RSS,'Euskadi','Euskadi RSS oficial',economic_browser=euskadi_economic_browser,check=check_cancel)),('Navarra CKAN',lambda:cn.navarra(fetch)),('Navarra portal oficial',lambda:ex.nav_portal(public_fetcher(regional=True),search=lambda:__import__("back.browser_download",fromlist=["navarra_open_pages"]).navarra_open_pages(crawler.Network(),check_cancel),check=check_cancel)),('Castilla y León API · histórico',lambda:cn.cyl(fetch)),('Galicia RSS oficial · últimas publicaciones',lambda:ex.regional_rss(public_fetcher(regional=True),ex.GAL_RECENT,'Galicia','Galicia RSS oficial')),('Galicia RSS oficial · cierre próximo',lambda:ex.regional_rss(public_fetcher(regional=True),ex.GAL_DEADLINE,'Galicia','Galicia RSS oficial')),('PLACSP ATOM · Norte',lambda:ex.placsp(fetch)),('PLACSP agregada ATOM · Norte',lambda:ex.placsp(fetch,cn.AGG)),('TED UE · Norte',ted_checked)]
+REST_LABELS={'Euskadi API · Contracting Notices':'Contracting Notices','Euskadi API · Contracts':'Contracts'}
 ATOM_LABELS={'PLACSP ATOM · Norte':cn.PLACSP,'PLACSP agregada ATOM · Norte':cn.AGG}
 def job_status():
  with JOBS_LOCK:
@@ -360,14 +430,17 @@ def mark_tender_batch(label,meta):
  # Monitor only this execution, not cumulative diagnostics persisted in SQLite.
  with JOBS_LOCK:
   old=JOB['sources'][label];current=dict(meta)
-  for k in ('pages','scanned','north','selected','active','added','strategic_open','excluded','review'):
+  for k in ('pages','scanned','north','selected','active','added','strategic_open','excluded','review','economic_checked','economic_found','economic_pending','listing_pages','detail_pages'):
    if isinstance(current.get(k),int):current[k]+=old.get(k,0) or 0
   current['accepted_ids']=sorted(set(old.get('accepted_ids',[]))|set(current.get('accepted_ids',[])))
   old.update(current)
   with LOCK,connect() as c:save_job(c,load(c)['db'],'tender_last_job',JOB)
 
 def run_job_source(label,fn,more=False):
- LOCAL.cancel=CANCEL;LOCAL.end=time.monotonic()+max(30,min(int(os.getenv('DELATAM_SOURCE_SECONDS','300' if label in ATOM_LABELS else '180')),900))
+ LOCAL.cancel=CANCEL
+ seconds=int(os.getenv('DELATAM_ATOM_SECONDS','0') if label in ATOM_LABELS else os.getenv('DELATAM_REGIONAL_SECONDS','0') if label.startswith(('Navarra','Galicia','Castilla y León','TED UE')) else os.getenv('DELATAM_SOURCE_SECONDS','180'))
+ LOCAL.end=time.monotonic()+seconds if seconds>0 else 0
+ pages=0;start=None;batch=0
  mark(label,status='running',started=time.time())
  try:
   check_cancel()
@@ -376,20 +449,42 @@ def run_job_source(label,fn,more=False):
    if more:
     with LOCK,connect() as c:start=load(c)['db'].get('tender_sources',{}).get(label,{}).get('next')
     if not start:mark(label,status='done',note='No quedan páginas');return
-   limit=max(1,min(int(os.getenv('DELATAM_ATOM_PAGES','25')),100));pages=0;batch=0
-   while pages<limit:
-    check_cancel();raw,items=ex.placsp(fetch,url,max_pages=min(2,limit-pages),start=start,check=check_cancel)
-    raw,items=enrich_euskadi_items(raw,items);meta,_=commit_source(label,raw,items,append_meta=more or batch>0,job_batch=True);batch+=1;pages+=raw.get('pages',0)
+   limit=max(0,int(os.getenv('DELATAM_ATOM_PAGES','0')));pages=0;batch=0;visited=set()
+   start=start or url
+   # Keep a resume cursor even if the first request times out.
+   mark(label,next=start)
+   while not limit or pages<limit:
+    check_cancel()
+    if start in visited:raise ValueError('Cursor ATOM repetido entre bloques')
+    visited.add(start)
+    raw,items=ex.placsp(fetch,url,max_pages=min(2,limit-pages) if limit else 2,start=start,check=check_cancel)
+    # ATOM is structured. Never spend the feed budget opening individual HTML pages.
+    raw['economic_pending']=sum(o.get('region')=='Euskadi' and o.get('kind')=='Licitación' and o.get('amount') is None for o in items)
+    meta,_=commit_source(label,raw,items,append_meta=more or batch>0,job_batch=True);batch+=1;pages+=raw.get('pages',0)
     mark_tender_batch(label,dict(meta,status='running'))
     nxt=raw.get('next')
     if not nxt or nxt==start or not raw.get('pages') or raw.get('issues'):break
     start=nxt
-   mark(label,status='cancelled' if CANCEL.is_set() else ('error' if meta.get('issues') and not pages else meta['status']))
+   mark(label,status='cancelled' if CANCEL.is_set() else ('partial' if pages and (meta.get('issues') or meta.get('next')) else 'partial' if more and meta.get('issues') else 'error' if meta.get('issues') and not pages else meta['status']))
+  elif label=='TED UE · Norte':
+   if more:
+    with LOCK,connect() as c:start=load(c)['db'].get('tender_sources',{}).get(label,{}).get('next')
+   raw,items=ted_checked(start or 1);meta,_=commit_source(label,raw,items,append_meta=more,job_batch=True);mark(label,**meta)
+  elif label in REST_LABELS:
+   if more:
+    with LOCK,connect() as c:start=load(c)['db'].get('tender_sources',{}).get(label,{}).get('next')
+   raw,items=cn.euskadi(fetch,REST_LABELS[label],start=start);meta,_=commit_source(label,raw,items,append_meta=more,job_batch=True);mark(label,**meta)
   else:
    raw,items=fn();raw,items=enrich_euskadi_items(raw,items);meta,_=commit_source(label,raw,items);mark(label,**meta)
  except Exception as e:
-  msg=str(e);meta,_=commit_source(label,None,[],msg,append_meta=True)
-  mark(label,error=msg,status='cancelled' if CANCEL.is_set() else 'error')
+  msg=str(e)
+  if label in ATOM_LABELS and start:
+   raw={'pages':0,'scanned':0,'next':start,'bounded':True,'issues':[msg]}
+   meta,_=commit_source(label,raw,[],append_meta=more or batch>0,job_batch=True)
+   mark_tender_batch(label,dict(meta,status='cancelled' if CANCEL.is_set() else 'partial' if pages or more else 'error'))
+  else:
+   meta,_=commit_source(label,None,[],msg,append_meta=True)
+   mark(label,error=msg,status='cancelled' if CANCEL.is_set() else meta['status'])
  finally:
   LOCAL.cancel=None;LOCAL.end=0
 
@@ -398,9 +493,10 @@ def start_job(more=False,only=None):
  with JOBS_LOCK:
   if JOB and JOB['running']:return job_status()
   pairs=tender_sources()
+  if only==ECONOMIC_LABEL:pairs=[(ECONOMIC_LABEL,complete_euskadi_pending)]
   with LOCK,connect() as c:
    state=load(c);db=state['db'];diag=db.get('tender_sources',{})
-   if more:pairs=[(k,v) for k,v in pairs if k in ATOM_LABELS and diag.get(k,{}).get('next')]
+   if more:pairs=[(k,v) for k,v in pairs if k in (ATOM_LABELS.keys() | REST_LABELS.keys() | {'TED UE · Norte'}) and diag.get(k,{}).get('next')]
    if only:pairs=[(k,v) for k,v in pairs if k==only]
    if not pairs:raise ValueError('No quedan páginas pendientes' if more else 'Fuente desconocida o sin fuentes configuradas')
    replacing=not more and not only
@@ -536,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
    self.close_connection=True
    self.log_message('Cliente desconectado; los resultados ya guardados se conservan.')
  def do_GET(self):
-  if self.path=='/api/version':self.reply({'version':VERSION,'engine':'PostgreSQL' if PG else 'SQLite','project':str(ROOT),'pid':os.getpid()})
+  if self.path=='/api/version':self.reply({'version':VERSION,'build':BUILD,'engine':'PostgreSQL' if PG else 'SQLite','project':str(ROOT),'pid':os.getpid()})
   elif self.path=='/api/jobs/news':self.reply(news_job_status())
   elif self.path=='/api/jobs/tenders':self.reply(job_status())
   elif self.path=='/api/state':
@@ -588,7 +684,7 @@ def main():
  try:http=ThreadingHTTPServer(('127.0.0.1',port),Handler)
  except OSError as e:raise SystemExit(f'No se puede iniciar Delatam {VERSION} en puerto {port}: {e}. Cierra el servidor que usa ese puerto o elige otro PORT.')
  with http:
-  init();print(f'Delatam v{VERSION}: http://127.0.0.1:{port} | {"PostgreSQL" if PG else "SQLite"} | PID {os.getpid()}\nProyecto: {ROOT}',flush=True)
+  init();print(f'Delatam v{VERSION} ({BUILD}): http://127.0.0.1:{port} | {"PostgreSQL" if PG else "SQLite"} | PID {os.getpid()}\nProyecto: {ROOT}',flush=True)
   try:http.serve_forever()
   except KeyboardInterrupt:print('Servidor detenido.',flush=True)
 

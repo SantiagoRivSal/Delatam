@@ -63,11 +63,37 @@ def records(obj):
     found=records(obj[k]);
     if found:return found
  return []
-def euskadi(fetch,group):
+def euskadi(fetch,group,start=None,max_pages=25):
  # Swagger UI is client-rendered. Endpoint routes configurable until verified on live network.
  suffix={'Companies':'companies','Contracting Authorities':'contracting-authorities','Contracting Notices':'contracting-notices','Contracts':'contracts'}[group]
  url=os.getenv('EUSKADI_'+suffix.upper().replace('-','_')+'_URL',BASE+'/'+suffix)
- raw=json.loads(fetch(url));rr=records(raw)
+ page=start or url;rr=[];pages=0;issues=[];seen=set();raw=None;last=None
+ # Follow explicitly advertised links only; do not guess undocumented page parameters.
+ def next_link(obj):
+  if not isinstance(obj,dict):return None
+  for value in (obj.get('next'),obj.get('nextPage'),(obj.get('_links') or {}).get('next') if isinstance(obj.get('_links'),dict) else None,(obj.get('links') or {}).get('next') if isinstance(obj.get('links'),dict) else None):
+   if isinstance(value,dict):value=value.get('href') or value.get('url')
+   if isinstance(value,str) and value:return value
+  for value in obj.get('links',[]) if isinstance(obj.get('links'),list) else []:
+   if isinstance(value,dict) and value.get('rel')=='next':return value.get('href') or value.get('url')
+  return None
+ while page and pages<max_pages:
+  target=urllib.parse.urlsplit(page);base=urllib.parse.urlsplit(url)
+  if target.scheme!='https' or target.netloc!=base.netloc or target.path!=base.path or target.username or target.password:
+   issues.append('Paginación REST fuera del endpoint autorizado');page=None;break
+  if page in seen:issues.append('Paginación REST repetida');page=None;break
+  try:raw=json.loads(fetch(page))
+  except Exception as exc:
+   issues.append(str(exc));break
+  chunk=records(raw);pages+=1;seen.add(page)
+  if last is not None and chunk and chunk==last:issues.append('Paginación REST devuelve la misma colección');page=None;break
+  rr.extend(chunk);last=chunk
+  if group in ('Companies','Contracting Authorities'):break
+  nxt=next_link(raw)
+  if not nxt:
+   if chunk:issues.append('Sin enlace next explícito; cobertura REST no acreditada.')
+   page=None;break
+  page=urllib.parse.urljoin(page,nxt)
  if group in ('Companies','Contracting Authorities'):return {'endpoint':url,'records':len(rr),'note':'Registro de entidades; no equivale a participación ni se importa como oportunidad'},[]
  out=[]
  for row in rr:
@@ -82,28 +108,37 @@ def euskadi(fetch,group):
    fields={'budget_gross':amount(pick(row,'budgetWithTax','budgetGross','presupuestoConIVA')),'budget_net':amount(pick(row,'budgetWithoutTax','budgetNet','presupuestoSinIVA')),'estimated_value':amount(pick(row,'estimatedValue','valorEstimado'))}
    value,meta=select_economic(fields,href)
    if meta is not None:o['amount']=value;o['economic']=meta
+   o['expediente']=pick(row,'expediente','fileNumber','numeroExpediente','idExpediente') or None
+   o['source_urls']=euskadi_links(row,'friendlyUrl','physicalUrl','url','link','publicationUrl','urlAnuncio')
+   if o['source_urls'] and href==DOC:o['url']=o['source_urls'][0]
+   if group=='Contracts':o['opening_confirmed']=False
    o['document_links']=attachment_links(row);out.append(o)
- if not rr and raw:raise ValueError('Respuesta sin colección reconocida; revisar OpenAPI')
+ if not rr and raw and not issues:raise ValueError('Respuesta sin colección reconocida; revisar OpenAPI')
  if rr and not any(pick(x,'titleEs','title','objectEs','object','contractObjectEs','contractObject','descriptionEs','description','objeto','titulo','nombre') for x in rr):raise ValueError('Campos de anuncio no reconocidos; claves de ejemplo: '+', '.join(map(str,rr[0].keys()))[:400])
- return {'endpoint':url,'scanned':len(rr),'north':len(out),'pages':1,'payload':raw,'bounded':True,'issues':['Paginación REST no validada; solo respuesta inicial.']},out
+ return {'endpoint':url,'scanned':len(rr),'north':len(out),'pages':pages,'payload':{'records':rr},'bounded':bool(page or issues),'next':page,'issues':issues},out
 def navarra(fetch):
  raw=json.loads(fetch(NAV));
  if not raw.get('success'):raise ValueError('CKAN no devolvió success')
  out=[]
- result=raw.get('result',{});rr=list(result.get('records',[]));total=result.get('total',len(rr));offset=len(rr)
- for _ in range(19):
-  if not offset or offset>=total:break
-  page=json.loads(fetch(NAV+'&offset='+str(offset)));chunk=page.get('result',{}).get('records',[])
-  if not page.get('success') or not chunk:break
-  rr.extend(chunk);offset+=len(chunk)
+ result=raw.get('result',{});rr=list(result.get('records',[]));total=result.get('total',len(rr));offset=len(rr);issues=[];pages=1
+ while offset and offset<total:
+  try:page=json.loads(fetch(NAV+'&offset='+str(offset)))
+  except Exception as exc:issues.append(str(exc));break
+  chunk=page.get('result',{}).get('records',[])
+  if not page.get('success') or not chunk:issues.append('CKAN: bloque vacío o no válido antes del total');break
+  if chunk==rr[-len(chunk):]:issues.append('CKAN repite el bloque; se detiene para evitar bucle');break
+  rr.extend(chunk);offset+=len(chunk);pages+=1
  for r in rr:
   title=pick(r,'BreveDescripcion'); org=pick(r,'Organo','Entidad'); uid=pick(r,'_id')+'|'+title+'|'+pick(r,'FechaPublicacion'); code=pick(r,'codigoNUTS');place=pick(r,'LugarEjecucion');reg=region(code) or region(place)
   if not reg:continue # no inferred geography from the source alone
   href=pick(r,'url','enlace','urlLicitacion','enlacePublicacion');href=href if href.startswith(('https://','http://')) else 'https://datosabiertos.navarra.es/es/dataset/anuncios-licitaciones'
-  o=make(title,org,reg,uid,href,'Navarra CKAN',pick(r,'Estado'),pick(r,'FechaLimite','FechaFinPresentacion','PlazoPresentacion','FechaLimitePresentacion'),amount(pick(r,'PrecioLicitacion')),description='Lugar de ejecución: '+place+' · CPV: '+pick(r,'CPV'))
+  status=pick(r,'Estado');deadline=pick(r,'FechaLimite','FechaFinPresentacion','PlazoPresentacion','FechaLimitePresentacion','FechaLimitePresentacionOfertas','FechaFinPresentacionOfertas');o=make(title,org,reg,uid,href,'Navarra CKAN',status,deadline,amount(pick(r,'PrecioLicitacion')),description='Lugar de ejecución: '+place+' · CPV: '+pick(r,'CPV'))
   if o:
+   o['expediente']=pick(r,'Expediente','NumeroExpediente','CodigoExpediente') or None
+   o['published']=date(pick(r,'FechaPublicacion'));o['publication_age_days']=(dt.date.today()-dt.date.fromisoformat(o['published'])).days if o['published'] else None
+   o['deadline_verification']='published' if o.get('deadline') else 'pending' if o.get('opening_confirmed') else 'not_open'
    o['document_links']=attachment_links(r);out.append(o)
- return {'scanned':len(rr),'pages':(len(rr)+99)//100,'active':sum(o['kind']=='Licitación' for o in out),'issues':[],'bounded':len(rr)<total},out
+ return {'scanned':len(rr),'pages':pages,'active':sum(o['kind']=='Licitación' for o in out),'issues':issues+([f'{sum(o.get("opening_confirmed") and not o.get("deadline") for o in out)} referencias con apertura indicada pero sin plazo verificable.'] if any(o.get('opening_confirmed') and not o.get('deadline') for o in out) else []),'bounded':len(rr)<total},out
 def cyl(fetch):
  raw=json.loads(fetch(CYL));out=[]
  for r in raw.get('results',[]):
@@ -113,7 +148,7 @@ def cyl(fetch):
    value,meta=select_economic({'budget_gross':o['amount'],'budget_net':None,'estimated_value':None},link)
    if meta is not None:o['amount']=value;o['economic']=meta
    o['document_links']=attachment_links(r);out.append(o)
- return raw,out
+ return {'pages':1,'scanned':len(raw.get('results',[])),'payload':raw,'bounded':len(raw.get('results',[]))>=100,'issues':['Muestra histórica: no acredita cobertura de anuncios vigentes.']},out
 def galicia(fetch):
  root=ET.fromstring(fetch(GAL,'application/rss+xml'));out=[];raw=[]
  for r in root.findall('.//item')[:100]:
@@ -229,7 +264,7 @@ def euskadi_json(fetch, detail_fetch=None, detail_limit=None, economic_browser=N
     else:
      checked+=1
      from .expansion import enrich_euskadi_economics
-     result=enrich_euskadi_economics(o,detail_fetch,economic_browser,links=friendly_urls or detail_urls)
+     result=enrich_euskadi_economics(o,detail_fetch,economic_browser,links=detail_urls)
      detail_pages+=result['pages'];found+=int(o.get('amount') is not None)
      if result.get('timeout'):time_exhausted=True
      if result.get('status')!='ok':issues.extend(result.get('issues',[])[:2])
@@ -240,4 +275,4 @@ def euskadi_json(fetch, detail_fetch=None, detail_limit=None, economic_browser=N
  if missing_title or missing_id:issues.append(f'{missing_title} registros sin título; {missing_id} sin identificador publicable.')
  if missing_deadline:issues.append(f'{missing_deadline} referencias sin fecha límite explícita; no se consideran abiertas.')
  if missing_org:issues.append(f'{missing_org} referencias sin órgano identificado en el JSON.')
- return {'scanned':len(rr),'north':len(out),'pages':1+detail_pages,'active':sum(o['kind']=='Licitación' for o in out),'payload':raw,'issues':issues,'economic_checked':checked,'economic_found':found,'economic_pending':pending},out
+ return {'scanned':len(rr),'north':len(out),'pages':1,'listing_pages':1,'detail_pages':detail_pages,'active':sum(o['kind']=='Licitación' for o in out),'payload':raw,'issues':issues,'economic_checked':checked,'economic_found':found,'economic_pending':pending},out

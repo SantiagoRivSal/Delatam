@@ -1,3 +1,40 @@
+# Delatam v2.6.9 · R4 — Captación regional
+
+**Novedades R4.** Navarra: búsqueda oficial de plazo abierto mediante Chromium; lectura de intervalos de presentación, modificaciones y fechas exactas; CKAN sin límite fijo de 20 bloques. Las referencias sin fecha límite permanecen pendientes, no se inventan vencimientos. Galicia: extracción del RSS y su descripción en gallego/castellano, alternativa del catálogo oficial de Xunta, cruce con PLACSP por identificador, sin saltarse robots.txt. PLACSP: sin límite global predeterminado de tiempo, páginas ni antigüedad; guardado por bloques y reanudación. TED: sin tope fijo de diez páginas; sigue sujeto a las respuestas y límites oficiales. Castilla y León mantiene su fuente histórica diferenciada. Euskadi y Radar conservan sus conectores.
+
+**Control de duración:** por defecto `DELATAM_ATOM_SECONDS=0`, `DELATAM_ATOM_PAGES=0`, `DELATAM_LOOKBACK_DAYS=0` y `DELATAM_REGIONAL_SECONDS=0` (sin tope global); `DELATAM_ATOM_REQUEST_SECONDS=90` (por petición). La búsqueda puede durar mucho y recuperar históricos. Cancelar conserva los bloques guardados. Se conservan límites técnicos por petición, comprobaciones de seguridad, restricciones de acceso y reintentos controlados. Si el servidor devuelve un error persistente, usar Continuar búsqueda cuando exista cursor. No se garantiza cobertura completa de portales reales; los controles del buscador de Navarra necesitan validación en red real. El ZIP completo incluye SQLite limpio; el parche preserva datos.
+
+
+Mantiene las mejoras de captación de R2 y del Radar de R3. Identificación del servidor: `/api/version` → `version: 2.6.9`, `build: captacion-r4`. Puerto 8766. El ZIP completo incluye una base de demostración limpia; el parche no incluye `data/`.
+
+- Lectura de fechas de publicación visibles (por ejemplo, Datos.gob.es), metadatos, JSON-LD, RSS y fechas españolas; no se usa la fecha de actualización como sustituto. Se conserva `publication_basis` con la señal. Si falta evidencia, permanece como incidencia.
+- Captación de enlaces reconocibles aunque el titular no contenga palabras clave; se priorizan los relacionados con consultoría. Clasificación por contexto: titular, descripción y primeros párrafos con evidencia pública y señal concreta. Nuevas expresiones de gobierno abierto, espacios de datos, gestión sanitaria y social. No convierte noticias en licitaciones ni elimina el filtro de relevancia.
+- Paginación de enlaces públicos explícitos (incluidas etiquetas accesibles); si no se reconocen más páginas, se indica la limitación. Una fuente sin enlaces reconocibles queda parcial. Ante un corte de tiempo se conserva el artículo pendiente.
+- Monitor y diagnóstico del radar con el mismo estilo de Licitaciones: estados, columnas compactas, desglose de descartes y errores, enlaces cortos a las incidencias, detalle plegable y continuación. Se mantienen los contadores únicos y los resultados activos.
+
+Validación: pruebas locales con HTML y respuestas simulados. Las fechas visibles de dos ejemplos de Datos.gob.es se contrastaron en sus páginas públicas, pero no se certifica el scraping en directo de todas las fuentes. No se añaden ni inventan páginas históricas o fechas.
+
+Para actualizar R2, detener el servidor, copiar los archivos del parche conservando la carpeta data, activar el entorno virtual y ejecutar `python build_v23.py` y `PORT=8766 python server.py`. Recargar el navegador. Si se usa el ZIP completo, descomprimirlo en una carpeta nueva.
+
+---
+
+# Delatam 2.6.9 · revisión de captación R2
+
+Esta revisión mantiene el puerto 8766 y la estructura local back/front/data/sql/test. En `/api/version` aparece `version: 2.6.9` y `build: captacion-r2`. La base incluida es la instalación limpia de la versión precedente, sin búsquedas del usuario.
+
+## Búsquedas y diagnósticos
+- PLACSP y PLACSP agregada: las páginas ATOM se guardan por bloques de dos. No se abren fichas HTML durante estos bloques; una incidencia temporal conserva el cursor y los registros guardados. Tiempo por canal ATOM: 600 s por defecto, configurable mediante `DELATAM_ATOM_SECONDS` (o `DELATAM_SOURCE_SECONDS`); 25 páginas por lote, configurable mediante `DELATAM_ATOM_PAGES`. Los límites siguen siendo necesarios. Utiliza Continuar búsqueda para retomar.
+- Euskadi REST: se siguen enlaces next explícitos del mismo endpoint, hasta 25 páginas por lote; si no existen, no se inventan parámetros y la cobertura sigue sin acreditarse. Los contratos históricos no son anuncios abiertos.
+- Euskadi JSON/RSS: se prueban los enlaces de ficha disponibles, con lectura HTML y navegador; XML explícito como respaldo cuando no se recupera ningún importe. El botón Centro de datos → Licitaciones → Completar datos económicos Euskadi vuelve a consultar hasta 30 fichas abiertas admitidas o por revisar con importes incompletos. No elimina resultados activos. La base fiscal de cada importe se mantiene.
+- Navarra: se conservan páginas CKAN anteriores a un fallo, se incorporan identificadores de expediente cuando existen y se distinguen aperturas sin plazo. Solo se unifican coincidencias fiables, no por parecido del título.
+- Galicia: no se eluden restricciones robots.txt. Se conservan las referencias RSS y se cruzan con otras fuentes cuando existe un identificador de ficha coincidente. Si no hay correspondencia fiable, permanece como referencia pendiente.
+- Castilla y León: se identifica la cobertura de la muestra histórica sin presentarla como búsqueda completa de licitaciones vigentes.
+- Centro de datos: calidad de información, importes, plazos, aperturas por verificar y reconsulta económica. Se separan páginas de listado y consultas de ficha cuando el conector facilita ese desglose.
+
+**Validación:** pruebas locales con respuestas simuladas. No se ha certificado el acceso real a los portales, ni los parámetros REST sin enlace next, ni la cobertura completa de Navarra o Galicia. No se han alterado las reglas estratégicas ni se han añadido presupuestos ficticios a los anuncios reales.
+
+---
+
 # Delatam | Public Sector Intelligence — v2.6.9
 
 ## Corrección v2.6.9: datos económicos de Euskadi, incluido RSS
@@ -11,11 +48,11 @@ Pruebas: `python -m unittest discover -s test -p 'test_*.py'`. Seis pruebas espe
 
 ## Instalación limpia (Python 3.10+; recomendado 3.12)
 
-Esta edición usa el puerto **8766**, para distinguirla de las anteriores (8765). Descomprime en una carpeta nueva llamada `Delatam_v2_6_8`, no sobre la anterior. La base suministrada se inicializa a partir de la semilla: 1.000 profesionales ficticios, productos y experiencia de prueba, sin oportunidades captadas. La carpeta anterior no se modifica.
+Esta edición usa el puerto **8766**, para distinguirla de las anteriores (8765). Descomprime en una carpeta nueva llamada `Delatam_v2_6_9_R4`, no sobre la anterior. La base suministrada se inicializa a partir de la semilla: 1.000 profesionales ficticios, productos y experiencia de prueba, sin oportunidades captadas. La carpeta anterior no se modifica.
 
 ### macOS / Linux
 
-Abre la carpeta nueva en VS Code y una terminal integrada. Comprueba con `pwd` que termina en `Delatam_v2_6_8`. Ejecuta:
+Abre la carpeta nueva en VS Code y una terminal integrada. Comprueba con `pwd` que termina en `Delatam_v2_6_9_R4`. Ejecuta:
 
 ```sh
 python3 -m venv .venv
